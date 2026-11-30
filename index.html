@@ -2,8 +2,131 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Islefall</title>
 <link rel="stylesheet" href="styles/main.css">
+<link rel="icon" href="assets/icon.png">
 
 <div id="stage"></div>
+
+<div id="ui">
+  <div id="start" class="screen">
+    <div class="card">
+      <h1>ISLEFALL</h1>
+      <p class="tag">Shipwrecked on a strange island.</p>
+
+      <label class="lbl" for="seed">World seed</label>
+      <input id="seed" type="text" maxlength="20" value="driftwood" autocomplete="off" autocapitalize="off" spellcheck="false">
+
+      <div class="modes">
+        <button id="btn-adventure" class="mode">
+          <strong>Adventure</strong>
+          <small>Monsters come with the dark</small>
+        </button>
+        <button id="btn-peaceful" class="mode">
+          <strong>Peaceful</strong>
+          <small>Nothing but you and the island</small>
+        </button>
+      </div>
+
+      <p class="hint">WASD or arrows to move, Space to jump, E or the action button to use what you hold, 1-0 to pick it, C for the crafting book. Tap or click a tile to aim, then work on it. The pad walks and aims in all eight directions: its up and down point the cursor, and the green button is still the jump. On a keyboard, hold Shift with the direction keys for the same eight ways.</p>
+    </div>
+  </div>
+
+  <div id="intro" class="screen hidden">
+    <div class="card story">
+      <h2>Washed ashore</h2>
+      <p>The storm broke the <em>Merry Gull</em> on the reef before dawn, and the sea did what the sea does with broken things: it pushed them onto the sand.</p>
+      <p>You woke with salt in your mouth and one axe still in your hand. Nothing else survived. Behind you the hull lies open like a ribcage; ahead, trees, and sand, and a green hill that is too quiet.</p>
+      <p>The island is not on any chart you know, and under the soil there are hollow places that go down further than the daylight does.</p>
+      <p class="lbl">Chop wood. Build something. Dig anyway.</p>
+      <p class="seedline">Seed: <span id="intro-seed">-</span> &middot; Mode: <span id="intro-mode">-</span></p>
+      <button id="btn-ashore" class="big">Wake up on the beach</button>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="topbar">
+      <div id="bars">
+        <div id="healthbar"><div id="health-fill"></div></div>
+        <div id="oxygenbar" class="hidden"><div id="oxygen-fill"></div></div>
+        <div id="flybar" class="hidden"><div id="fly-fill"></div></div>
+      </div>
+      <div id="hudrow">
+        <div id="woodbox"><span id="wood-count">0</span> wood</div>
+        <div id="guardbox"><span id="def-count">0</span> def</div>
+        <span id="mode-tag">Adventure</span>
+        <button id="btn-craft">Craft</button>
+        <button id="btn-gear">Kit</button>
+        <button id="btn-sound">Sound</button>
+      </div>
+    </div>
+    <div id="bossbar" class="hidden">
+      <div id="boss-name">Something wakes</div>
+      <div id="boss-track"><div id="boss-fill"></div></div>
+    </div>
+    <div id="hotbar"></div>
+    <div id="pin" class="hidden">
+      <div class="pinhead">
+        <span id="pin-name"></span>
+        <button id="pin-off" aria-label="Stop tracking this recipe">&#10005;</button>
+      </div>
+      <div id="pin-need"></div>
+    </div>
+  </div>
+
+  <div id="craft" class="screen hidden">
+    <div class="card">
+      <div class="cardhead">
+        <h3>Crafting</h3>
+        <button id="btn-craft-close">Close</button>
+      </div>
+      <div id="craft-tabs"></div>
+      <div id="craft-pack"></div>
+      <div id="craft-list"></div>
+      <p class="hint">Metal and mythril work needs a crafting table standing nearby. The bench takes any tool, blade or armour piece up five levels, showing what it costs and what the level adds. Pin a recipe to keep its materials in front of you while you gather.</p>
+    </div>
+  </div>
+
+  <div id="gear" class="screen hidden">
+    <div class="card">
+      <div class="cardhead">
+        <h3>Your Kit</h3>
+        <button id="btn-gear-close">Close</button>
+      </div>
+      <div id="gear-body"></div>
+      <p class="hint">Wearing the three pieces of one set adds its bonus. Defence takes the edge off every blow, but never all of it. A pair of wings from one of the halls goes on the back and is used by holding the jump in the air: it flies while its meter lasts, and lands to fill it.</p>
+    </div>
+  </div>
+
+  <div id="death" class="screen hidden">
+    <div class="card">
+      <h2>The island wins</h2>
+      <p id="death-info">You fell.</p>
+      <p>The beach is where you wake up. The island will be exactly as you left it.</p>
+      <button id="btn-respawn" class="big">Wake up again</button>
+    </div>
+  </div>
+
+  <div id="controls">
+    <div id="dpad" role="group" aria-label="Walk and aim in eight directions">
+      <span id="dpad-up" class="spoke up">&#9650;</span>
+      <span id="dpad-down" class="spoke down">&#9660;</span>
+      <span id="dpad-left" class="spoke left">&#9664;</span>
+      <span id="dpad-right" class="spoke right">&#9654;</span>
+      <span class="tick nw"></span>
+      <span class="tick ne"></span>
+      <span class="tick sw"></span>
+      <span class="tick se"></span>
+      <span class="hub"></span>
+    </div>
+    <div class="group">
+      <button id="btn-use" class="ctl use" aria-label="Use the item in hand"></button>
+    </div>
+    <div class="group">
+      <button id="btn-jump" class="ctl jump" aria-label="Jump">&#9650;</button>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+</div>
 
 <!-- Phaser is a classic script, not a module: it defines the global `Phaser`.
      Classic scripts run before module scripts, which are deferred, so main.js
