@@ -229,6 +229,35 @@ button:active {
   color: var(--muted);
 }
 
+/* ---------- the game's public link ---------- */
+
+/* The page keeps its own text from being selected, so the link is given a field
+   of its own to be read and taken from, with a button beside it for one tap. */
+.linkrow {
+  display: flex;
+  gap: 8px;
+}
+
+#game-link {
+  flex: 1 1 0%;
+  min-width: 0;
+  padding: 10px;
+  font-size: 12px;
+  letter-spacing: 0;
+  color: var(--wood-lit);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#btn-copy {
+  flex: 0 0 auto;
+  padding: 10px 12px;
+  border-color: var(--wood);
+  background: #241a10;
+  font-size: 12px;
+  color: var(--wood-lit);
+}
+
 /* ---------- heads-up display ---------- */
 
 #hud {

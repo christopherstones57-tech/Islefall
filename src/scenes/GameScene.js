@@ -328,6 +328,40 @@ export class GameScene extends Phaser.Scene {
     this.el.start.classList.remove('hidden');
   }
 
+  // -------------------------------------------------------------- the link --
+
+  // The public link is taken from the field it sits in, so the island can be
+  // handed on to someone else. A page served over https may write to the
+  // clipboard; where it may not, the field itself is what gets copied.
+  copyLink() {
+    const field = this.el.gameLink;
+    const taken = () => {
+      this.el.btnCopy.textContent = 'Copied';
+      this.time.delayedCall(1400, () => {
+        this.el.btnCopy.textContent = 'Copy';
+      });
+    };
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(field.value).then(taken, () => this.selectLink(field));
+      return;
+    }
+
+    this.selectLink(field);
+  }
+
+  // The fallback: the field is focused with its text selected, so the old copy
+  // command can take it, and a long press over it takes it by hand.
+  selectLink(field) {
+    field.focus();
+    field.setSelectionRange(0, field.value.length);
+    try {
+      document.execCommand('copy');
+    } catch (err) {
+      // Nothing was taken: the selected text is left for a long press.
+    }
+  }
+
   // ------------------------------------------------------------------ dom --
 
   bindDom() {
@@ -338,6 +372,8 @@ export class GameScene extends Phaser.Scene {
       hud: byId('hud'),
       craft: byId('craft'),
       seed: byId('seed'),
+      gameLink: byId('game-link'),
+      btnCopy: byId('btn-copy'),
       introSeed: byId('intro-seed'),
       introMode: byId('intro-mode'),
       btnAdventure: byId('btn-adventure'),
@@ -385,6 +421,7 @@ export class GameScene extends Phaser.Scene {
     this.el.btnCraftClose.addEventListener('click', () => this.closeCraft());
     this.el.btnPinOff.addEventListener('click', () => this.setPinned(null));
     this.el.btnSound.addEventListener('click', () => this.toggleSound());
+    this.el.btnCopy.addEventListener('click', () => this.copyLink());
 
     // A browser makes no sound until something has been touched, so the first
     // finger or key that lands on the page is what starts the island off.
