@@ -1,0 +1,19 @@
+{
+  "name": "Islefall",
+  "short_name": "Islefall",
+  "description": "Shipwrecked on a strange island.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1b26",
+  "theme_color": "#0d1b26",
+  "icons": [
+    {
+      "src": "assets/icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

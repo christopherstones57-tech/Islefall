@@ -2,7 +2,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Islefall</title>
 <link rel="stylesheet" href="styles/main.css">
+
+<!-- The picture a phone puts on its Home Screen. A browser's tab icon is not
+     that picture: iOS and Android look for apple-touch-icon and the manifest,
+     and a page that names only a favicon gets a plain square with the first
+     letter of the title on it instead. The manifest names the same picture
+     again for Android, and asks for the whole screen with no browser around
+     the game; its colours are the dark the game opens on. -->
 <link rel="icon" href="assets/icon.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d1b26">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Islefall">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
 <div id="stage"></div>
 
