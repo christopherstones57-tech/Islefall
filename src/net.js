@@ -19,8 +19,9 @@ const ANSWER_WAIT = 9000;
 
 // Where the rooms are kept, in the one order every copy of the game uses: the
 // island's public address first, and the preview built from this repository
-// behind it until that address serves the island itself.
-const ROOM_SERVERS = [
+// behind it until that address serves the island itself. The two numbers on the
+// start screen are asked of the same places, in the same order.
+export const ROOM_SERVERS = [
   'https://islefall-i08j.freemilk.app',
   'https://islefall-i08j--preview.freemilk.app'
 ];

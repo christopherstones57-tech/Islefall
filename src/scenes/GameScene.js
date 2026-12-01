@@ -39,6 +39,8 @@ import {
   soundEnabled
 } from '../audio.js';
 import { Link } from '../net.js';
+import { readSave, writeSave, savedWhen, SAVE_VERSION } from '../save.js';
+import { countVisit, commas } from '../counts.js';
 
 const PLAYER_W = 11;
 const PLAYER_H = 22;
@@ -67,6 +69,11 @@ const WATER_LEAP = 372;
 // enough to be through it and off the sill, short enough that a house is a
 // house again behind them.
 const DOOR_SHUT = 0.45;
+
+// How often the island being hosted is written down on the device it is played
+// on. Long enough that the writing is never felt, short enough that a phone that
+// takes the game away without a word has lost almost nothing.
+const SAVE_EVERY = 8;
 
 // 17 steps of shade, from almost black to full daylight. Underground tiles are
 // tinted by how close they are to the survivor, which is the only light here.
@@ -390,6 +397,15 @@ export class GameScene extends Phaser.Scene {
     this.lastFly = -1;
     this.seed = 'driftwood';
     this.peaceful = false;
+    // ---- the island kept on the device ----
+    // Every tile changed since the seed made the island, the clock of the
+    // writing itself, and the island the start screen is about to hand back.
+    this.islandEdits = new Map();
+    this.saveTimer = 0;
+    this.savedSlot = -1;
+    this.pendingSave = null;
+    // True for a survivor who came onto the island from a friend's room.
+    this.guest = false;
     this.slots = null;
     this.gfx = null;
     this.slotEls = null;
@@ -432,6 +448,8 @@ export class GameScene extends Phaser.Scene {
     this.scale.on('resize', this.onResize, this);
 
     this.el.start.classList.remove('hidden');
+    this.showSave();
+    this.showCounts();
   }
 
   // -------------------------------------------------------------- the link --
@@ -472,12 +490,16 @@ export class GameScene extends Phaser.Scene {
   bindDom() {
     this.el = {
       start: byId('start'),
+      counts: byId('counts'),
       intro: byId('intro'),
       death: byId('death'),
       hud: byId('hud'),
       hudtop: byId('hudtop'),
       craft: byId('craft'),
       seed: byId('seed'),
+      savebox: byId('savebox'),
+      saveLine: byId('save-line'),
+      btnContinue: byId('btn-continue'),
       gameLink: byId('game-link'),
       btnCopy: byId('btn-copy'),
       ghLink: byId('gh-link'),
@@ -532,6 +554,7 @@ export class GameScene extends Phaser.Scene {
       bossFill: byId('boss-fill')
     };
 
+    this.el.btnContinue.addEventListener('click', () => this.continueIsland());
     this.el.btnAdventure.addEventListener('click', () => this.beginStory(false));
     this.el.btnPeaceful.addEventListener('click', () => this.beginStory(true));
     this.el.btnAshore.addEventListener('click', () => this.startWorld());
@@ -746,10 +769,15 @@ export class GameScene extends Phaser.Scene {
     window.addEventListener('blur', () => this.releaseControls());
     window.addEventListener('pagehide', () => {
       this.releaseControls();
+      this.saveIsland();
       this.closeRoom();
     });
+    // A phone that puts the game away while the page is still open never says
+    // so: the island is written down the moment the page stops being seen.
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.releaseControls();
+      if (!document.hidden) return;
+      this.releaseControls();
+      this.saveIsland();
     });
   }
 
@@ -819,15 +847,432 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------------------------------------------------- start flow --
 
-  beginStory(peaceful) {
+  beginStory(peaceful, resume) {
     sfx('click');
     const typed = (this.el.seed.value || '').trim();
     this.seed = typed.length > 0 ? typed : 'islefall';
     this.peaceful = peaceful;
+    // The same seed played in the same mode is the same island, so the one kept
+    // on the device is the one that comes back. A room joined is never brought
+    // back: the island in a room is the host's.
+    this.pendingSave = resume === false ? null : this.matchingSave(this.seed, peaceful);
+    this.el.btnAshore.textContent = this.pendingSave
+      ? 'Wake up where you left off'
+      : 'Wake up on the beach';
     this.el.introSeed.textContent = this.seed;
     this.el.introMode.textContent = peaceful ? 'Peaceful' : 'Adventure';
     this.el.start.classList.add('hidden');
     this.el.intro.classList.remove('hidden');
+  }
+
+  // The two numbers about the island, under the line that says what it is: how
+  // many survivors have come onto it and how many times it has been opened.
+  // They are the island's server's to tell, because one browser cannot know
+  // what the others did, and a copy served as plain pages asks it too.
+  showCounts() {
+    countVisit().then((numbers) => {
+      if (!numbers || !this.el || !this.el.counts) return;
+      if (numbers.users <= 0 && numbers.views <= 0) return;
+      this.el.counts.textContent =
+        commas(numbers.users) + (numbers.users === 1 ? ' survivor' : ' survivors') +
+        ' \u00b7 ' + commas(numbers.views) + (numbers.views === 1 ? ' view' : ' views');
+      this.el.counts.classList.remove('hidden');
+    });
+  }
+
+  // ------------------------------------------- the island kept on the device --
+
+  // The island kept on this device answers only to the seed and the mode it was
+  // written under: the same seed is the same island, so the seed typed into the
+  // field is enough to ask for it back.
+  matchingSave(seed, peaceful) {
+    const save = readSave();
+    if (!save) return null;
+    if (save.seed !== seed) return null;
+    const mode = save.mode === 'peaceful' ? 'peaceful' : 'adventure';
+    if (mode !== (peaceful ? 'peaceful' : 'adventure')) return null;
+    return save;
+  }
+
+  // What the start screen says about the island kept: which one it is, how far
+  // its day had got, and when it was last written.
+  showSave() {
+    if (!this.el || !this.el.savebox) return;
+    const save = readSave();
+    if (!save) {
+      this.el.savebox.classList.add('hidden');
+      this.el.saveLine.value = '';
+      return;
+    }
+    const day = Math.floor((Number(save.clock) || 0) / DAY_LEN) + 1;
+    const mode = save.mode === 'peaceful' ? 'Peaceful' : 'Adventure';
+    const when = savedWhen(save.savedAt);
+    this.el.saveLine.value = save.seed + ' \u00b7 Day ' + day + ' \u00b7 ' + mode +
+      (when ? ' \u00b7 ' + when : '');
+    this.el.savebox.classList.remove('hidden');
+  }
+
+  // One tap goes back to the island as it was left, with no story in front of
+  // it: the survivor is already ashore on it.
+  continueIsland() {
+    const save = readSave();
+    if (!save) {
+      this.showSave();
+      return;
+    }
+    sfx('click');
+    // A room that is open is left behind: the island kept here is played alone.
+    this.closeRoom();
+    this.guest = false;
+    this.seed = save.seed;
+    this.peaceful = save.mode === 'peaceful';
+    this.pendingSave = save;
+    this.el.seed.value = save.seed;
+    this.el.start.classList.add('hidden');
+    this.startWorld();
+  }
+
+  // The island belongs to whoever hosts it. A friend in someone else's room has
+  // that island in front of them, and their copy of it is not the one to keep.
+  hostsIsland() {
+    if (!this.started) return false;
+    // A survivor who came onto the island from a friend's room played that
+    // island, and it is not theirs to keep even after the room has closed.
+    if (this.guest) return false;
+    if (this.link && !this.link.hosted) return false;
+    return true;
+  }
+
+  saveIsland() {
+    // A survivor who is dead has no place on the island to come back to, and the
+    // island as it stood before the dark took them is the one to keep.
+    if (!this.hostsIsland() || this.dead || !this.world) return;
+    const data = this.islandState();
+    data.savedAt = Date.now();
+    if (!writeSave(data)) return;
+    // The start screen is only ever seen between islands, so it is told what has
+    // been written only while it is in front of the player.
+    if (!this.el.start.classList.contains('hidden')) this.showSave();
+  }
+
+  // A room opened on an island kept on the device is told what has been done to
+  // it, because its seed alone would give a friend the island as it was found
+  // and not as it is. The room takes a few hundred changes at a time, so they go
+  // over in small batches.
+  sendIslandEdits() {
+    const link = this.link;
+    const w = this.world;
+    if (!link || !link.hosted || !w) return;
+    let sent = 0;
+    this.islandEdits.forEach((id, idx) => {
+      link.queueTile(idx % w.width, Math.floor(idx / w.width), id);
+      sent += 1;
+      if (sent % 400 === 0) link.flush();
+    });
+    link.flush();
+  }
+
+  // Everything about the island that its seed does not make on its own: what
+  // has been done to it, what stands in it, and where the survivor is.
+  islandState() {
+    const p = this.p;
+    const edits = [];
+    this.islandEdits.forEach((id, idx) => edits.push(idx, id));
+
+    const saplings = [];
+    for (let i = 0; i < this.saplings.length; i += 1) {
+      const s = this.saplings[i];
+      saplings.push([s.x, s.y, Math.round(s.at)]);
+    }
+    const bushes = [];
+    for (let i = 0; i < this.bushRegrow.length; i += 1) {
+      const b = this.bushRegrow[i];
+      bushes.push([b.x, b.y, Math.round(b.at)]);
+    }
+    const chests = [];
+    for (let i = 0; i < this.chests.length; i += 1) {
+      const c = this.chests[i];
+      const items = [];
+      for (let k = 0; k < c.items.length; k += 1) items.push([c.items[k].id, c.items[k].n]);
+      chests.push([c.tx, c.ty, items]);
+    }
+    const loose = [];
+    for (let i = 0; i < this.chestLoose.length; i += 1) {
+      const from = this.chestLoose[i].items;
+      const items = [];
+      for (let k = 0; k < from.length; k += 1) items.push([from[k].id, from[k].n]);
+      loose.push(items);
+    }
+    const lairs = [];
+    for (let i = 0; i < this.lairs.length; i += 1) {
+      const l = this.lairs[i];
+      if (!l.woken && !l.cleared) continue;
+      lairs.push([l.id, l.woken ? 1 : 0, l.cleared ? 1 : 0]);
+    }
+
+    return {
+      v: SAVE_VERSION,
+      seed: this.seed,
+      mode: this.peaceful ? 'peaceful' : 'adventure',
+      clock: Math.round(this.clock * 10) / 10,
+      edits: edits,
+      saplings: saplings,
+      bushes: bushes,
+      chests: chests,
+      loose: loose,
+      lairs: lairs,
+      spawn: this.spawnPoint ? [this.spawnPoint.x, this.spawnPoint.y] : null,
+      player: [
+        Math.round(p.x * 10) / 10,
+        Math.round(p.y * 10) / 10,
+        Math.round(p.hp),
+        Math.round(p.hunger),
+        Math.round(p.o2),
+        p.face
+      ],
+      mats: this.mats,
+      tools: this.tools,
+      weapons: this.weapons,
+      armour: this.armour,
+      accessory: this.accessory,
+      levels: this.levels,
+      known: this.known,
+      build: this.buildId,
+      food: this.foodId,
+      slot: this.slot
+    };
+  }
+
+  // The island kept on the device, put back onto the one its seed has just
+  // made: the tiles first, then what stands among them, and the survivor last.
+  applyIsland(save) {
+    const w = this.world;
+    if (!w || !save) return;
+
+    const edits = Array.isArray(save.edits) ? save.edits : [];
+    for (let i = 0; i + 1 < edits.length; i += 2) {
+      const idx = Math.round(Number(edits[i]));
+      const id = Math.round(Number(edits[i + 1]));
+      if (!Number.isFinite(idx) || !Number.isFinite(id)) continue;
+      if (idx < 0 || idx >= w.tiles.length) continue;
+      w.tiles[idx] = id;
+      this.islandEdits.set(idx, id);
+    }
+
+    // A torch or a fire is only a tile of the island, so the light they give
+    // out is found again by walking the tiles for them.
+    this.torches = [];
+    for (let i = 0; i < w.tiles.length; i += 1) {
+      const id = w.tiles[i];
+      if (id !== T.TORCH && id !== T.CAMPFIRE) continue;
+      this.torches.push({ tx: i % w.width, ty: Math.floor(i / w.width) });
+    }
+
+    // The seeds in the ground and the bushes growing back, each due on the hour
+    // of the island's day it was left with.
+    this.saplings = this.readTimers(save.saplings);
+    this.bushRegrow = this.readTimers(save.bushes);
+
+    this.chests = [];
+    const chests = Array.isArray(save.chests) ? save.chests : [];
+    for (let i = 0; i < chests.length; i += 1) {
+      const c = chests[i];
+      if (!Array.isArray(c)) continue;
+      const tx = Math.round(Number(c[0]));
+      const ty = Math.round(Number(c[1]));
+      if (!Number.isFinite(tx) || !Number.isFinite(ty)) continue;
+      // A chest that is not standing in the world any more is not put back.
+      if (this.tileAt(tx, ty) !== T.CHEST) continue;
+      this.chests.push({ tx: tx, ty: ty, items: this.readStacks(c[2]) });
+    }
+    this.chestLoose = [];
+    const loose = Array.isArray(save.loose) ? save.loose : [];
+    for (let i = 0; i < loose.length; i += 1) {
+      const items = this.readStacks(loose[i]);
+      if (items.length > 0) this.chestLoose.push({ items: items });
+    }
+
+    // The halls that have been woken and cleared stay that way, and the seals
+    // still asleep keep their glow.
+    const lairs = Array.isArray(save.lairs) ? save.lairs : [];
+    for (let i = 0; i < lairs.length; i += 1) {
+      const entry = lairs[i];
+      if (!Array.isArray(entry)) continue;
+      for (let k = 0; k < this.lairs.length; k += 1) {
+        if (this.lairs[k].id !== entry[0]) continue;
+        this.lairs[k].woken = !!entry[1];
+        this.lairs[k].cleared = !!entry[2];
+        break;
+      }
+    }
+    this.glows = this.lairGlows();
+
+    if (Array.isArray(save.spawn)) {
+      const sx = Math.round(Number(save.spawn[0]));
+      const sy = Math.round(Number(save.spawn[1]));
+      if (Number.isFinite(sx) && Number.isFinite(sy)) this.spawnPoint = { x: sx, y: sy };
+    }
+
+    // The pack and the kit, which the seed knows nothing of.
+    this.readPack(save.mats);
+    this.readCounts(this.tools, save.tools);
+    this.readCounts(this.weapons, save.weapons);
+    this.readArmour(save.armour);
+    this.readWings(save.accessory);
+    this.readLevels(save.levels);
+    this.readKnown(save.known);
+    if (typeof save.build === 'string' && ITEMS[save.build]) this.buildId = save.build;
+    if (typeof save.food === 'string' && ITEMS[save.food]) this.foodId = save.food;
+    this.savedSlot = Math.round(Number(save.slot));
+
+    // The hour of the island's day, and where the survivor was standing in it.
+    const clock = Number(save.clock);
+    if (Number.isFinite(clock) && clock >= 0) this.clock = clock;
+    const at = Array.isArray(save.player) ? save.player : null;
+    const p = this.p;
+    if (at) {
+      const x = Number(at[0]);
+      const y = Number(at[1]);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        p.x = x;
+        p.y = y;
+      }
+      const hp = Math.round(Number(at[2]));
+      if (Number.isFinite(hp)) p.hp = Math.max(1, Math.min(p.maxHp, hp));
+      const hunger = Math.round(Number(at[3]));
+      if (Number.isFinite(hunger)) p.hunger = Math.max(1, Math.min(p.maxHunger, hunger));
+      const o2 = Math.round(Number(at[4]));
+      if (Number.isFinite(o2)) p.o2 = Math.max(0, Math.min(p.maxO2, o2));
+      p.face = Number(at[5]) === -1 ? -1 : 1;
+      p.vx = 0;
+      p.vy = 0;
+      p.onGround = false;
+      p.fallFrom = p.y;
+      // A survivor kept inside what has since been built over them is lifted out
+      // of it rather than left standing in stone.
+      for (let i = 0; i < 40; i += 1) {
+        if (!this.solidAtPx(p.x + p.w / 2, p.y + p.h - 2)) break;
+        p.y -= TILE;
+      }
+    }
+    this.starveTimer = 0;
+  }
+
+  // The slot the survivor had in hand, picked again once the toolbar has been
+  // built out of the pack that came back with them.
+  restoreSlot() {
+    const at = this.savedSlot;
+    this.savedSlot = -1;
+    if (!Number.isFinite(at) || at < 0 || at >= this.hand.length) return;
+    this.slot = at;
+    this.refreshHotbar();
+  }
+
+  // A shelf of one number for each name, of which only the names the island
+  // still has are taken: an older save cannot put something in the pack that is
+  // no longer made.
+  readCounts(into, saved) {
+    if (!into || !saved || typeof saved !== 'object') return;
+    for (const key in into) {
+      const value = Math.round(Number(saved[key]));
+      if (Number.isFinite(value) && value > 0) into[key] = value;
+    }
+  }
+
+  // The pack: every kind of thing the survivor carries, taken back by name and
+  // only for the kinds that are written into the pack.
+  readPack(saved) {
+    if (!saved || typeof saved !== 'object') return;
+    for (let i = 0; i < PACK_KEYS.length; i += 1) {
+      const id = PACK_KEYS[i];
+      const n = Math.round(Number(saved[id]));
+      if (Number.isFinite(n) && n > 0) this.mats[id] = n;
+    }
+  }
+
+  // What is kept in a chest: a stack is a kind and a number of it, and only the
+  // kinds the island knows are taken back.
+  readStacks(list) {
+    const out = [];
+    if (!Array.isArray(list)) return out;
+    for (let i = 0; i < list.length; i += 1) {
+      const entry = list[i];
+      if (!Array.isArray(entry)) continue;
+      const id = String(entry[0]);
+      const n = Math.round(Number(entry[1]));
+      if (!ITEMS[id] || !Number.isFinite(n) || n <= 0) continue;
+      out.push({ id: id, n: Math.min(CHEST_STACK, n) });
+      if (out.length >= CHEST_SLOTS) break;
+    }
+    return out;
+  }
+
+  // The seeds in the ground and the bushes growing back, read back as the hour
+  // of the island's day each is due on.
+  readTimers(list) {
+    const out = [];
+    if (!Array.isArray(list)) return out;
+    for (let i = 0; i < list.length; i += 1) {
+      const entry = list[i];
+      if (!Array.isArray(entry)) continue;
+      const x = Math.round(Number(entry[0]));
+      const y = Math.round(Number(entry[1]));
+      const at = Number(entry[2]);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(at)) continue;
+      out.push({ x: x, y: y, at: at });
+    }
+    return out;
+  }
+
+  readArmour(saved) {
+    if (!saved || typeof saved !== 'object') return;
+    for (const slot in this.armour) {
+      const from = saved[slot];
+      if (!from || typeof from !== 'object') continue;
+      const own = [];
+      if (Array.isArray(from.own)) {
+        for (let i = 0; i < from.own.length; i += 1) {
+          const tier = Math.round(Number(from.own[i]));
+          if (Number.isFinite(tier) && tier > 0 && own.indexOf(tier) < 0) own.push(tier);
+        }
+      }
+      own.sort((a, b) => a - b);
+      const worn = Math.round(Number(from.worn));
+      this.armour[slot] = {
+        own: own,
+        worn: Number.isFinite(worn) && own.indexOf(worn) >= 0 ? worn : 0
+      };
+    }
+  }
+
+  readWings(saved) {
+    if (!saved || typeof saved !== 'object') return;
+    const own = [];
+    if (Array.isArray(saved.own)) {
+      for (let i = 0; i < saved.own.length; i += 1) {
+        const id = String(saved.own[i]);
+        if (WINGS[id] && own.indexOf(id) < 0) own.push(id);
+      }
+    }
+    own.sort();
+    const worn = typeof saved.worn === 'string' && own.indexOf(saved.worn) >= 0 ? saved.worn : null;
+    this.accessory = { own: own, worn: worn };
+  }
+
+  readLevels(saved) {
+    if (!saved || typeof saved !== 'object') return;
+    for (const key in saved) {
+      const level = Math.round(Number(saved[key]));
+      if (!Number.isFinite(level) || level <= 1) continue;
+      this.levels[key] = Math.min(LEVEL_MAX, level);
+    }
+  }
+
+  readKnown(saved) {
+    if (!saved || typeof saved !== 'object') return;
+    for (const id in saved) {
+      if (saved[id]) this.known[id] = true;
+    }
   }
 
   // ---------------------------------------------------------------- online --
@@ -850,6 +1295,8 @@ export class GameScene extends Phaser.Scene {
     const link = new Link(this.netHandlers());
     this.link = link;
     link.host(pass, seed, 'adventure').then((room) => {
+      // The island the room stands on is this survivor's own.
+      this.guest = false;
       this.roomCode = room.code;
       this.roomPass = pass;
       this.seed = room.seed;
@@ -889,6 +1336,9 @@ export class GameScene extends Phaser.Scene {
     const link = new Link(this.netHandlers());
     this.link = link;
     link.join(code, pass).then((room) => {
+      // The island this room stands on is the host's, and this copy of it is not
+      // the one kept on this device.
+      this.guest = true;
       this.roomCode = room.code;
       this.roomPass = pass;
       this.seed = room.seed;
@@ -905,7 +1355,9 @@ export class GameScene extends Phaser.Scene {
       this.el.seed.value = room.seed;
       this.netSay('You are in room ' + room.code + '.');
       this.showRoom();
-      this.beginStory(this.peaceful);
+      // The island in a room is the host's, so nothing kept on this device is
+      // brought back into it.
+      this.beginStory(this.peaceful, false);
     }).catch((err) => {
       link.close();
       if (this.link === link) this.link = null;
@@ -1011,7 +1463,11 @@ export class GameScene extends Phaser.Scene {
       const id = Math.round(Number(op[2]));
       if (!Number.isFinite(tx) || !Number.isFinite(ty) || !Number.isFinite(id)) continue;
       if (tx < 0 || ty < 0 || tx >= w.width || ty >= w.height) continue;
-      w.tiles[ty * w.width + tx] = id;
+      const idx = ty * w.width + tx;
+      w.tiles[idx] = id;
+      // A friend's change is a change to this island too, and the host keeps
+      // every one of them.
+      if (this.islandEdits) this.islandEdits.set(idx, id);
     }
   }
 
@@ -1051,6 +1507,11 @@ export class GameScene extends Phaser.Scene {
 
   startWorld() {
     this.el.intro.classList.add('hidden');
+    // A new island is a new set of changes to it: what the last one had done to
+    // it is not dug into this one.
+    this.islandEdits = new Map();
+    this.savedSlot = -1;
+    this.saveTimer = 0;
     this.world = generateWorld(this.seed);
     // What the room has already changed on this island comes in before the
     // survivor is put on it, and the friends in it are found again by the
@@ -1111,6 +1572,15 @@ export class GameScene extends Phaser.Scene {
     this.lastFly = -1;
 
     this.spawnPlayer();
+    // The island kept on the device comes back as it was left, onto the island
+    // the seed has just made from nothing.
+    const kept = this.pendingSave;
+    this.pendingSave = null;
+    if (kept) this.applyIsland(kept);
+    // A room opened on an island kept on the device is told what has been done
+    // to it before the friends in it are, so nobody is handed the island as it
+    // was found.
+    if (this.link && this.link.hosted) this.sendIslandEdits();
     this.gfx = this.add.graphics().setDepth(10);
     // The dark of the night laid over the world, and the sky's own lights drawn
     // above it so the moon is never swallowed by the dark it brings.
@@ -1124,6 +1594,9 @@ export class GameScene extends Phaser.Scene {
     this.skyGfx = this.add.graphics().setDepth(13);
     this.updateKnown();
     this.rebuildHands();
+    // The toolbar is built out of the pack, so the slot the survivor had in hand
+    // is picked again from what it holds now.
+    this.restoreSlot();
 
     this.el.hud.classList.remove('hidden');
     this.el.chest.classList.add('hidden');
@@ -1144,7 +1617,9 @@ export class GameScene extends Phaser.Scene {
     startMusic('island');
     sfx('splash');
 
-    this.toast(this.peaceful ? 'Peaceful: nothing will come for you' : 'Adventure: something is watching');
+    this.toast(kept
+      ? 'The island is as you left it'
+      : this.peaceful ? 'Peaceful: nothing will come for you' : 'Adventure: something is watching');
   }
 
   spawnPlayer() {
@@ -1435,7 +1910,11 @@ export class GameScene extends Phaser.Scene {
   setTile(tx, ty, id) {
     const w = this.world;
     if (!w || tx < 0 || ty < 0 || tx >= w.width || ty >= w.height) return;
-    w.tiles[ty * w.width + tx] = id;
+    const idx = ty * w.width + tx;
+    w.tiles[idx] = id;
+    // What is done to the island is written down here, once, so the island kept
+    // on the device is the one that was played and not one worked out again.
+    if (this.islandEdits) this.islandEdits.set(idx, id);
     if (this.link) this.link.queueTile(tx, ty, id);
   }
 
@@ -5141,6 +5620,14 @@ export class GameScene extends Phaser.Scene {
     this.drawScene();
     this.swing = Math.max(0, this.swing - this.dt);
     this.refreshHud();
+
+    // The island is written down as it is played, so a phone that takes the game
+    // away without a word still has the island when it comes back.
+    this.saveTimer += this.dt;
+    if (this.saveTimer >= SAVE_EVERY) {
+      this.saveTimer = 0;
+      this.saveIsland();
+    }
   }
 
   onResize() {

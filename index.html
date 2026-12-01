@@ -26,6 +26,23 @@
       <h1>ISLEFALL</h1>
       <p class="tag">Shipwrecked on a strange island.</p>
 
+      <!-- The two numbers about the island, kept by its own server: how many
+           survivors have come onto it and how many times it has been opened.
+           The line stays hidden until that server has answered. -->
+      <p id="counts" class="hidden"></p>
+
+      <!-- The island kept on this device, for the survivor who hosts it. The
+           line says which island it is and how far its day had got, and one tap
+           goes back to it as it was left. Typing another seed starts another
+           island, and it is that one which takes this one's place. -->
+      <div id="savebox" class="hidden">
+        <label class="lbl" for="save-line">Your island</label>
+        <div class="linkrow">
+          <input id="save-line" type="text" readonly value="" spellcheck="false">
+          <button id="btn-continue">Continue</button>
+        </div>
+      </div>
+
       <label class="lbl" for="seed">World seed</label>
       <input id="seed" type="text" maxlength="20" value="driftwood" autocomplete="off" autocapitalize="off" spellcheck="false">
 

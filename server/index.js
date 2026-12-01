@@ -342,6 +342,17 @@ function tidyOps(raw) {
   return out;
 }
 
+// ------------------------------------------------------------- the counted --
+// Two numbers about the island, kept for its start screen: how many survivors
+// have come onto it, and how many times it has been opened. A browser cannot
+// know what the others did, so the server holds both. They are held in the
+// server's own memory, so they begin again from nothing when it does, and
+// nothing about a survivor is kept but the name their device gives itself.
+const SEEN = { users: new Set(), views: 0 };
+// However long the island is played, the server does not grow a list of every
+// name it has ever been given: past this many, only the visits are counted on.
+const MAX_NAMED = 50000;
+
 // ------------------------------------------------------------------ http ----
 
 function readBody(req, limit) {
@@ -397,6 +408,21 @@ async function answerApi(req, res, url) {
     });
     res.end(JSON.stringify(body));
   };
+
+  // The numbers on the start screen. A page says it has been opened once, with
+  // the name its device keeps, and is told how far the island has got; a page
+  // that asks without a name only reads them, which is how they can be looked
+  // at again without counting as another visit.
+  if (url.pathname === '/api/seen') {
+    if (req.method === 'POST') {
+      const body = await readBody(req, 1024);
+      const who = body && typeof body.id === 'string' ? body.id.trim().slice(0, 64) : '';
+      SEEN.views += 1;
+      if (who && SEEN.users.size < MAX_NAMED) SEEN.users.add(who);
+    }
+    reply(200, { users: SEEN.users.size, views: SEEN.views });
+    return;
+  }
 
   if (url.pathname === '/api/create' || url.pathname === '/api/join') {
     if (req.method !== 'POST') {
