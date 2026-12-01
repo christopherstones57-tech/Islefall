@@ -49,6 +49,36 @@ jobs:
             assets
           if-no-files-found: error
 
+      # An artifact is a folder of files that has to be fetched from the run and
+      # then unpacked. A game page asks for one zip, so that zip is cut here and
+      # put on a release, where it is a single link a phone can tap and save,
+      # and every push to main replaces it with the new build:
+      # https://github.com/christopherstones57-tech/Islefall/releases/tag/gamejolt-latest
+      - name: Cut the zip a game page is handed
+        run: |
+          set -euo pipefail
+          rm -f islefall-gamejolt.zip
+          zip -r -q islefall-gamejolt.zip \
+            index.html manifest.json styles src vendor assets
+
+      - name: Leave the zip where a phone can tap it
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: gamejolt-latest
+          name: The game, packed for a game page
+          body: |
+            The whole of the game, packed the way a game page takes it: index.html
+            at the top of the archive, with the styles, the source, the vendor files
+            and the picture. Nothing has to be unpacked and repacked first.
+
+            The server, the Dockerfile and the notes stay out of it. A copy put up
+            this way plays the island as plain pages, exactly as the GitHub Pages
+            copy does, and net.js asks the island's own address for a room.
+
+            Every push to main cuts this zip again and replaces the file here.
+          files: islefall-gamejolt.zip
+          overwrite_files: true
+
       # The icon is square and the thumbnail has to be 16:9, so the whole island
       # is put in the middle of its own background colour rather than cropped:
       # nothing of the ship, the cave or the survivor is cut off.
