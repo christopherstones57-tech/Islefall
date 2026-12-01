@@ -8,12 +8,24 @@
 # copy does: net.js asks the island's own address for a room and for the two
 # numbers on the start screen, so a friend on the zip is in the same room as one on
 # any other link.
+#
+# The same run cuts the pictures a game page asks for out of the icon — a
+# thumbnail of exactly 16:9 and a header four times as wide as it is tall — and
+# puts them in gamejolt/, which the GitHub Pages copy serves as well.
 name: Game Jolt zip
 
 on:
   push:
     branches: [main]
+    # A push that touches only the pictures is not new game files: it is the
+    # commit this workflow makes itself, and it has nothing left to build.
+    paths-ignore:
+      - 'gamejolt/**'
   workflow_dispatch:
+
+# The last step writes the pictures back into the repository.
+permissions:
+  contents: write
 
 jobs:
   zip:
@@ -36,3 +48,49 @@ jobs:
             vendor
             assets
           if-no-files-found: error
+
+      # The icon is square and the thumbnail has to be 16:9, so the whole island
+      # is put in the middle of its own background colour rather than cropped:
+      # nothing of the ship, the cave or the survivor is cut off.
+      - name: Cut the pictures a game page asks for
+        run: |
+          set -euo pipefail
+          if ! command -v magick >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq imagemagick
+          fi
+          if command -v magick >/dev/null 2>&1; then
+            art=magick
+          else
+            art=convert
+          fi
+          mkdir -p gamejolt
+          background=$("$art" assets/icon.png -format '%[pixel:p{2,2}]' info:)
+          "$art" -background "$background" assets/icon.png \
+            -resize 1000x1000 -gravity center -extent 1920x1080 \
+            -strip -define png:exclude-chunk=date,time gamejolt/thumbnail.png
+          "$art" -background "$background" assets/icon.png \
+            -resize 600x600 -gravity center -extent 2560x640 \
+            -strip -define png:exclude-chunk=date,time gamejolt/header.png
+
+      - name: Leave the pictures on the run too
+        uses: actions/upload-artifact@v4
+        with:
+          name: islefall-gamejolt-pictures
+          path: gamejolt
+          if-no-files-found: error
+
+      # They are kept here so they can be opened, saved to a phone and handed to
+      # the store page without downloading and unpacking anything.
+      - name: Keep the pictures in the repository
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- gamejolt
+          if git diff --cached --quiet; then
+            echo "The pictures are already in the repository."
+            exit 0
+          fi
+          git commit -m "Cut the pictures Game Jolt asks for out of the icon"
+          git push origin HEAD:main
