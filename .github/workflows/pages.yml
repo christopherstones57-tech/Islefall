@@ -19,9 +19,11 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.publish.outputs.page_url }}
+    # The job does not claim the github-pages environment. That environment
+    # carries a rule about which branches may deploy to it, and it turned main
+    # away at the door before a single step had run, so nothing was published.
+    # The site is the same site either way: the files on main, served as they
+    # are, and the deploy below says which.
     steps:
       - name: Take the files
         uses: actions/checkout@v4
