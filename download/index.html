@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Islefall — the zip</title>
+<meta name="theme-color" content="#0d1b26">
+<style>
+  /* One job: a phone taps a button and gets the zip into Files. So the page is
+     one column, one button, and nothing that can be tapped by mistake. */
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: #0d1b26;
+    color: #e8e2d0;
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  main { width: min(100%, 30rem); }
+  h1 {
+    margin: 0 0 .4rem;
+    font-size: 1.5rem;
+    letter-spacing: .18em;
+    font-weight: 600;
+  }
+  p { margin: 0 0 1.25rem; color: #9fb3bb; }
+  .btn {
+    display: block;
+    padding: 1.05rem 1.25rem;
+    border-radius: .6rem;
+    background: #e8e2d0;
+    color: #0d1b26;
+    font-weight: 600;
+    text-align: center;
+    text-decoration: none;
+  }
+  .btn:active { transform: translateY(1px); }
+  .file { margin: 1rem 0 0; font-size: .85rem; }
+  code { font: inherit; color: #e8e2d0; }
+  a.plain { color: #e8e2d0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ISLEFALL</h1>
+
+  <!-- The zip is cut by the Game Jolt workflow and kept beside this page, so the
+       button always hands over the build of the last push to main rather than
+       one somebody saved weeks ago. -->
+  <p>The whole game, packed as a zip: <code>index.html</code> at the top of the archive, every path relative — what itch.io's HTML5 uploader takes.</p>
+
+  <a class="btn" href="islefall-gamejolt.zip" download>Download islefall-gamejolt.zip</a>
+
+  <p class="file">1.4 MB. Tap the button and, if iOS asks, choose <strong>Save to Files</strong>.</p>
+  <p class="file">On itch.io: your project → Edit → <strong>Uploads</strong> → Upload files → pick the zip → tick “This file will be played in the browser”.</p>
+  <p class="file"><a class="plain" href="../">Back into the game</a></p>
+</main>
+</body>
+</html>

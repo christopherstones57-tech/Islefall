@@ -3,6 +3,17 @@
 # left on the run for taking: index.html at the top of the archive, with the
 # styles, the source, the vendor files and the picture.
 #
+# The same archive is what itch.io takes: an index.html at the top of a ZIP is all
+# its HTML5 uploader asks for, and every path in the game is relative, so the one
+# file is handed to both pages rather than packed twice.
+#
+# A release asset is a link GitHub redirects elsewhere, and a phone answers that
+# redirect with a browser chooser instead of a download. So the same zip is put
+# back into the repository as download/, which GitHub Pages serves from its own
+# address as one plain file: download/islefall-gamejolt.zip saves straight to
+# Files when it is tapped. The page beside it, download/index.html, is the button
+# that hands it over.
+#
 # The server, the Dockerfile, the Render blueprint and the notes stay out of it. A
 # copy hosted there plays the island as plain pages, exactly as the GitHub Pages
 # copy does: net.js asks the island's own address for a room and for the two
@@ -17,13 +28,15 @@ name: Game Jolt zip
 on:
   push:
     branches: [main]
-    # A push that touches only the pictures is not new game files: it is the
-    # commit this workflow makes itself, and it has nothing left to build.
+    # A push that touches only the pictures or the copy of the zip is not new game
+    # files: it is the commit this workflow makes itself, and it has nothing left
+    # to build.
     paths-ignore:
       - 'gamejolt/**'
+      - 'download/**'
   workflow_dispatch:
 
-# The last step writes the pictures back into the repository.
+# The last step writes the pictures and the zip back into the repository.
 permissions:
   contents: write
 
@@ -71,6 +84,10 @@ jobs:
             at the top of the archive, with the styles, the source, the vendor files
             and the picture. Nothing has to be unpacked and repacked first.
 
+            itch.io's HTML5 uploader takes this same file: an index.html at the top
+            of a ZIP, every path in the game relative, and about twenty files of a
+            couple of megabytes, well inside what a ZIP there may hold.
+
             The server, the Dockerfile and the notes stay out of it. A copy put up
             this way plays the island as plain pages, exactly as the GitHub Pages
             copy does, and net.js asks the island's own address for a room.
@@ -110,17 +127,26 @@ jobs:
           path: gamejolt
           if-no-files-found: error
 
+      # GitHub Pages serves download/ as it serves the game, so the page beside the
+      # zip is the button a phone taps and the zip is one plain file behind it —
+      # no redirect for the browser to answer with a chooser.
+      - name: Put the zip beside the page that hands it over
+        run: |
+          set -euo pipefail
+          mkdir -p download
+          cp islefall-gamejolt.zip download/islefall-gamejolt.zip
+
       # They are kept here so they can be opened, saved to a phone and handed to
       # the store page without downloading and unpacking anything.
-      - name: Keep the pictures in the repository
+      - name: Keep the pictures and the zip in the repository
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- gamejolt
+          git add -- gamejolt download
           if git diff --cached --quiet; then
-            echo "The pictures are already in the repository."
+            echo "The pictures and the zip are already in the repository."
             exit 0
           fi
-          git commit -m "Cut the pictures Game Jolt asks for out of the icon"
+          git commit -m "Cut the pictures and the zip a game page takes"
           git push origin HEAD:main
