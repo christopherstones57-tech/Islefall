@@ -504,6 +504,8 @@ export class GameScene extends Phaser.Scene {
       btnCopy: byId('btn-copy'),
       ghLink: byId('gh-link'),
       btnGhCopy: byId('btn-gh-copy'),
+      renderLink: byId('render-link'),
+      btnRenderCopy: byId('btn-render-copy'),
       netPass: byId('net-pass'),
       netCode: byId('net-code'),
       netStatus: byId('net-status'),
@@ -571,6 +573,9 @@ export class GameScene extends Phaser.Scene {
     });
     this.el.btnGhCopy.addEventListener('click', () => {
       this.copyLink(this.el.ghLink, this.el.btnGhCopy);
+    });
+    this.el.btnRenderCopy.addEventListener('click', () => {
+      this.copyLink(this.el.renderLink, this.el.btnRenderCopy);
     });
     this.el.btnHost.addEventListener('click', () => this.hostGame());
     this.el.btnJoin.addEventListener('click', () => this.joinGame());

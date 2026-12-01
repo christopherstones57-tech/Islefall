@@ -279,7 +279,8 @@ button:active {
 }
 
 #game-link,
-#gh-link {
+#gh-link,
+#render-link {
   flex: 1 1 0%;
   min-width: 0;
   padding: 10px;
@@ -290,14 +291,16 @@ button:active {
   user-select: text;
 }
 
-/* The two homes of the island are read as one list, so the second sits just
-   under the first. */
-.ghrow {
+/* The homes of the island are read as one list, so each sits just under the one
+   before it. */
+.ghrow,
+.renderrow {
   margin-top: 8px;
 }
 
 #btn-copy,
-#btn-gh-copy {
+#btn-gh-copy,
+#btn-render-copy {
   flex: 0 0 auto;
   padding: 10px 12px;
   border-color: var(--wood);

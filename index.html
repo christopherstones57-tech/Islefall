@@ -78,11 +78,13 @@
       <p class="hint">Berries off a bush, an apple off an apple tree and a chicken out of the grass are what the island gives to eat. An apple tree chopped down leaves apples and a seed: hold the seed and press the action button to plant it, and a tree grows there in its own time. Hold food and press the action button to eat it, or stand at a campfire and press it there to cook it first; a cooking pot set beside a fire makes a stew. The belly empties as the day goes on, and an empty one is a slow way to die.</p>
       <p class="hint">A chest holds ten stacks. Tap it to open it, break it to pick it up with everything still inside, and put it down again wherever you like.</p>
       <label class="lbl" for="game-link">Links to the island</label>
-      <!-- Two homes, both live and both the same island. The island's own
-           address serves this project and keeps its rooms; GitHub Pages
-           serves the same files as plain pages. A copy served as plain pages
-           has no rooms of its own, so it knocks at the island's address for
-           them, which is why a room is one room on either link. -->
+      <!-- Three homes, all live and all the same island. The island's own
+           address serves this project and keeps its rooms; Render builds every
+           commit from the Dockerfile and serves it, rooms and all, on an address
+           of its own; GitHub Pages serves the same files as plain pages. A copy
+           served as plain pages has no rooms of its own, so it knocks at the
+           island's address for them, which is why a room is one room on any of
+           the links. -->
       <div class="linkrow">
         <input id="game-link" type="text" readonly value="https://islefall-i08j.freemilk.app" spellcheck="false">
         <button id="btn-copy">Copy</button>
@@ -91,7 +93,11 @@
         <input id="gh-link" type="text" readonly value="https://christopherstones57-tech.github.io/Islefall/" spellcheck="false">
         <button id="btn-gh-copy">Copy</button>
       </div>
-      <p class="hint">Either link plays the island, alone or with friends, on a phone or a computer. The rooms are kept on the island's own server, so a friend on one link meets you in the same room from the other.</p>
+      <div class="linkrow renderrow">
+        <input id="render-link" type="text" readonly value="https://islefall.onrender.com" spellcheck="false">
+        <button id="btn-render-copy">Copy</button>
+      </div>
+      <p class="hint">Any of the links plays the island, alone or with friends, on a phone or a computer. The rooms are kept on the island's own server, so a friend on one link meets you in the same room from another. Render's copy is on a free instance: it sleeps when nobody has visited for a while, and wakes in about a minute.</p>
     </div>
   </div>
 
