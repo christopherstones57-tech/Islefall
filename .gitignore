@@ -1,0 +1,6 @@
+# The zip the workflow cuts for itch.io is kept on main so that GitHub Pages can
+# serve it as one plain file behind download/index.html, but it is not one of the
+# game's own files: it is built from them, never edited here, and FreeMilk's
+# preview publishes plain pages only and refuses a zip. So it is ignored on this
+# device and the workflow adds it back to main with git add -f.
+download/*.zip

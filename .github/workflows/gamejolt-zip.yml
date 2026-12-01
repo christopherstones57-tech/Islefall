@@ -143,7 +143,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- gamejolt download
+          git add -f -- gamejolt download
           if git diff --cached --quiet; then
             echo "The pictures and the zip are already in the repository."
             exit 0
