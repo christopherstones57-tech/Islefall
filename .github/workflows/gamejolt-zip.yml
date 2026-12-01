@@ -1,0 +1,38 @@
+# The archive Game Jolt is given. Its builds are uploaded files and not an
+# address, so the half of the island a browser can be served alone is packed and
+# left on the run for taking: index.html at the top of the archive, with the
+# styles, the source, the vendor files and the picture.
+#
+# The server, the Dockerfile, the Render blueprint and the notes stay out of it. A
+# copy hosted there plays the island as plain pages, exactly as the GitHub Pages
+# copy does: net.js asks the island's own address for a room and for the two
+# numbers on the start screen, so a friend on the zip is in the same room as one on
+# any other link.
+name: Game Jolt zip
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The files themselves are the artifact, so downloading it from the run
+      # gives one zip with index.html at its root — which is what is handed to
+      # Game Jolt, with nothing to unpack and repack first.
+      - name: Pack the copy a browser is served
+        uses: actions/upload-artifact@v4
+        with:
+          name: islefall-gamejolt
+          path: |
+            index.html
+            manifest.json
+            styles
+            src
+            vendor
+            assets
+          if-no-files-found: error
