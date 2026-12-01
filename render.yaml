@@ -1,0 +1,24 @@
+# A Blueprint for Render. The repository is connected to Render once, and from
+# then on every commit to main is built from the Dockerfile in it and put on
+# Render's own address, rooms and all — so the game has a third home without
+# anything being built or started by hand.
+#
+# A free instance is asked for: it sleeps after a quarter of an hour without a
+# visitor and wakes in about a minute, and a room is lost when it does, because
+# nothing of it is written down anywhere. Its disk is wiped on every restart.
+#
+# Nothing here is needed by the island's own link or by the copy GitHub Pages
+# serves: both go on being served as they are.
+services:
+  - type: web
+    name: islefall
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    # The start screen is the whole of what the game is when nobody is in it, so
+    # it is what Render asks for to know the island is up.
+    healthCheckPath: /
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
