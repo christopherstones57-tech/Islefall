@@ -12,6 +12,7 @@ import {
   SWORD_STATS,
   WEAPON_STATS,
   PLACEABLES,
+  FOODS,
   ARMOUR_SLOTS,
   ARMOUR_STATS,
   ARMOUR_BONUS,
@@ -128,6 +129,20 @@ const MOB_DEFS = {
     drops: { iron: 1, arrow: 2 }
   },
 
+  // The island's own, and not one of the dark at all: the only thing here that
+  // runs from the survivor instead of at them, and the reason to hunt at all
+  // when the berries have run out.
+  chicken: {
+    name: 'Chicken',
+    w: 10,
+    h: 10,
+    hp: 6,
+    dmg: 0,
+    speed: 44,
+    flee: 92,
+    drops: { chicken: 1 }
+  },
+
   // What the three halls keep. Each is slow, heavy and patient, and it gets
   // faster and angrier once half of it is gone.
   warden: {
@@ -171,6 +186,21 @@ const MOB_DEFS = {
   }
 };
 
+// What each of them gives away about itself in the dark: the colour of the
+// light it carries, and where its eyes sit in its own pixels, counted from the
+// corner of the box it fills. A monster in the night is an eye and a glow, and
+// that is what keeps it from biting without ever being seen.
+const MOB_EYES = {
+  slime: { color: 0xffe98a, glow: 0x6ac464, eyes: [[3, 4], [9, 4]] },
+  bat: { color: 0xffc04a, glow: 0x8f6fd0, eyes: [[4, 4], [7, 4]] },
+  worm: { color: 0xff9a6a, glow: 0xc3a48c, eyes: [[14, 4]] },
+  skeleton: { color: 0xff8a5a, glow: 0xe9e4d6, eyes: [[3, 3], [6, 3]] },
+  chicken: { color: 0xffe08a, glow: 0xf2e2c4, eyes: [[3, 2]] },
+  warden: { color: 0x8ff0ff, glow: 0x3a7a94, eyes: [[6, 3], [13, 3]] },
+  seraph: { color: 0x8fdcff, glow: 0xd8e4f2, eyes: [[8, 7], [10, 7]] },
+  tyrant: { color: 0xff6a4a, glow: 0xcfc7ae, eyes: [[5, 4], [16, 4]] }
+};
+
 // How many of them can be out at once, and what comes out on the surface and
 // deep under it, with the weight each kind carries in the choosing.
 const MOB_MAX = 7;
@@ -180,6 +210,20 @@ const MOB_SPAWN = {
 };
 
 const byId = (id) => document.getElementById(id);
+
+// A chest is ten stacks of one kind each, and no more: what is in it stays in
+// it when the chest is picked up, so a chest is somewhere to keep things as
+// much as something to carry them in.
+const CHEST_SLOTS = 10;
+const CHEST_STACK = 64;
+
+// Everything the pack holds that a chest can take, in the order both of them
+// are laid out. What is not here is held in a hand or worn, never stored.
+const PACK_KEYS = [
+  'wood', 'stone', 'dirt', 'copper', 'iron', 'gold', 'mythril', 'arrow', 'shuriken',
+  'torch', 'campfire', 'pot', 'appleseed', 'chest', 'door', 'bedroll',
+  'berry', 'apple', 'chicken', 'jam', 'baked', 'roast', 'stew'
+];
 
 export class GameScene extends Phaser.Scene {
   constructor() {
@@ -210,6 +254,12 @@ export class GameScene extends Phaser.Scene {
     this.keyAim = null;
     this.touch = { left: false, right: false, jump: false, act: false };
     this.padHeld = false;
+    // The pad's own let-go, kept here so that every control can be released
+    // from one place when the page or the game stops taking input.
+    this.releasePad = null;
+    // Where the cursor lies from the survivor, kept as a bearing off them so a
+    // tapped aim walks with them instead of staying on the tile it was tapped.
+    this.aimOfs = { x: 20, y: 0 };
     this.useSig = '';
     this.jumpEdge = false;
     this.inp = { left: false, right: false, jumpHeld: false, jumpPressed: false };
@@ -278,6 +328,7 @@ export class GameScene extends Phaser.Scene {
     this.skyMix = -1;
     this.skyGfx = null;
     this.nightGfx = null;
+    this.lurkGfx = null;
     this.stars = [];
     for (let i = 0; i < 26; i += 1) {
       this.stars.push({ x: Math.random(), y: Math.random() * 0.6 });
@@ -289,6 +340,24 @@ export class GameScene extends Phaser.Scene {
     this.resting = false;
     this.doorCool = 0;
     this.leapDone = false;
+    // Hunger, the clock that empties it, the bushes the island grows back
+    // after they have been picked, and the chicken that comes and goes by
+    // itself, whether there is a world going or not.
+    this.starveTimer = 0;
+    this.bushRegrow = [];
+    this.chickenTimer = 3;
+    this.foodId = null;
+    // The seeds in the ground, waiting to be trees, and every recipe the
+    // survivor has held everything for at least once: the book that shows
+    // itself is the one written out of that.
+    this.saplings = [];
+    this.known = {};
+    // The chests standing in the world and what is inside each of them, the
+    // contents of the chests picked up but not yet put down again, and which
+    // chest, if any, is open on screen.
+    this.chests = [];
+    this.chestLoose = [];
+    this.chestOpen = null;
     // What is worn on the back, out of the halls of the island, and the flight
     // it has left, which fills again whenever the feet are on something.
     this.accessory = { own: [], worn: null };
@@ -316,6 +385,10 @@ export class GameScene extends Phaser.Scene {
       maxHp: 100,
       o2: 100,
       maxO2: 100,
+      // What the survivor has eaten: a full belly mends them slowly and an
+      // empty one takes them apart, at its own pace.
+      hunger: 100,
+      maxHunger: 100,
       inWater: false,
       fallFrom: 0,
       flying: false
@@ -387,6 +460,9 @@ export class GameScene extends Phaser.Scene {
       gear: byId('gear'),
       gearBody: byId('gear-body'),
       btnGearClose: byId('btn-gear-close'),
+      chest: byId('chest'),
+      chestBody: byId('chest-body'),
+      btnChestClose: byId('btn-chest-close'),
       guard: byId('def-count'),
       btnCraftClose: byId('btn-craft-close'),
       craftTabs: byId('craft-tabs'),
@@ -398,6 +474,8 @@ export class GameScene extends Phaser.Scene {
       btnPinOff: byId('pin-off'),
       hotbar: byId('hotbar'),
       health: byId('health-fill'),
+      hungerbar: byId('hungerbar'),
+      hungerFill: byId('hunger-fill'),
       oxygen: byId('oxygenbar'),
       oxygenFill: byId('oxygen-fill'),
       flybar: byId('flybar'),
@@ -419,6 +497,7 @@ export class GameScene extends Phaser.Scene {
     this.el.btnGear.addEventListener('click', () => this.toggleGear());
     this.el.btnGearClose.addEventListener('click', () => this.closeGear());
     this.el.btnCraftClose.addEventListener('click', () => this.closeCraft());
+    this.el.btnChestClose.addEventListener('click', () => this.closeChest());
     this.el.btnPinOff.addEventListener('click', () => this.setPinned(null));
     this.el.btnSound.addEventListener('click', () => this.toggleSound());
     this.el.btnCopy.addEventListener('click', () => this.copyLink());
@@ -490,6 +569,7 @@ export class GameScene extends Phaser.Scene {
       this.touch.right = false;
       for (const name in spokes) spokes[name].classList.remove('on');
     };
+    this.releasePad = padUp;
 
     pad.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -509,12 +589,23 @@ export class GameScene extends Phaser.Scene {
     pad.addEventListener('pointermove', (e) => {
       if (e.pointerId !== padPointer) return;
       e.preventDefault();
+      // A mouse whose release was eaten somewhere else is still a released
+      // mouse: a move with no button held down means the pad was let go.
+      if (e.pointerType === 'mouse' && e.buttons === 0) {
+        padUp();
+        return;
+      }
       padRoll(e);
     });
     pad.addEventListener('pointerup', (e) => {
       if (e.pointerId === padPointer) padUp();
     });
     pad.addEventListener('pointercancel', (e) => {
+      if (e.pointerId === padPointer) padUp();
+    });
+    // A browser that takes the finger's capture back without saying the finger
+    // was lifted — a gesture it decided was its own — still has to let go.
+    pad.addEventListener('lostpointercapture', (e) => {
       if (e.pointerId === padPointer) padUp();
     });
     // A finger that leaves the pad without capture still has to let go.
@@ -540,7 +631,8 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-C', () => this.toggleCraft());
     this.input.keyboard.on('keydown-G', () => this.toggleGear());
     this.input.keyboard.on('keydown-ESC', () => {
-      if (!this.el.gear.classList.contains('hidden')) this.closeGear();
+      if (!this.el.chest.classList.contains('hidden')) this.closeChest();
+      else if (!this.el.gear.classList.contains('hidden')) this.closeGear();
       else this.toggleCraft();
     });
 
@@ -561,10 +653,59 @@ export class GameScene extends Phaser.Scene {
     // so the release is caught on the window as well.
     window.addEventListener('pointerup', () => { this.pointerDown = false; });
     window.addEventListener('pointercancel', () => { this.pointerDown = false; });
+
+    // Nothing held survives the page going away: the app to the background, a
+    // call, another tab. The release that would have let go of a direction
+    // never arrives, so without this the survivor walks on by themselves.
+    window.addEventListener('blur', () => this.releaseControls());
+    window.addEventListener('pagehide', () => this.releaseControls());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.releaseControls();
+    });
+  }
+
+  // Lets go of everything a finger, a key or a button is holding. Called
+  // whenever the game stops taking input for a while, so that a release the
+  // page never heard — a thumb lifted while the app was in the background, a
+  // key let go while the crafting book had the focus — cannot leave the
+  // survivor walking off on their own.
+  releaseControls() {
+    this.pointerDown = false;
+    this.using = false;
+    this.jumpEdge = false;
+    this.touch.left = false;
+    this.touch.right = false;
+    this.touch.jump = false;
+    this.touch.act = false;
+    this.inp.left = false;
+    this.inp.right = false;
+    this.inp.jumpHeld = false;
+    this.inp.jumpPressed = false;
+    if (this.releasePad) this.releasePad();
+    // The keys Phaser is watching are put back up, so only a fresh press counts.
+    const letGo = (key) => {
+      if (!key) return;
+      if (typeof key.reset === 'function') key.reset();
+      else key.isDown = false;
+    };
+    if (this.keys) for (const name in this.keys) letGo(this.keys[name]);
+    if (this.cursors) {
+      letGo(this.cursors.left);
+      letGo(this.cursors.right);
+      letGo(this.cursors.up);
+      letGo(this.cursors.down);
+    }
   }
 
   pointAt(pointer) {
     const w = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const p = this.p;
+    // What a tap picks is the way the survivor works, not one tile on the
+    // island for good: the way that point lies from them is kept, so the
+    // cursor walks along with them instead of being left behind where it was
+    // tapped, pointing back the way it came.
+    this.aimOfs.x = w.x - (p.x + p.w / 2);
+    this.aimOfs.y = w.y - (p.y + p.h / 2);
     this.aim.wx = w.x;
     this.aim.wy = w.y;
     this.pointerAimed = true;
@@ -607,6 +748,13 @@ export class GameScene extends Phaser.Scene {
       grapple: 0
     };
     this.buildId = null;
+    this.foodId = null;
+    this.bushRegrow = [];
+    this.saplings = [];
+    this.chests = [];
+    this.chestLoose = [];
+    this.chestOpen = null;
+    this.chickenTimer = 3;
     this.levels = {};
     this.handSig = '';
     this.shots = [];
@@ -636,16 +784,24 @@ export class GameScene extends Phaser.Scene {
     // above it so the moon is never swallowed by the dark it brings.
     if (this.nightGfx) this.nightGfx.destroy();
     if (this.skyGfx) this.skyGfx.destroy();
+    if (this.lurkGfx) this.lurkGfx.destroy();
     this.nightGfx = this.add.graphics().setDepth(11);
-    this.skyGfx = this.add.graphics().setDepth(12);
+    // What the dark brings, given away above the dark itself: the light of its
+    // eyes and a breath of the body around them, so nothing bites unseen.
+    this.lurkGfx = this.add.graphics().setDepth(12);
+    this.skyGfx = this.add.graphics().setDepth(13);
+    this.updateKnown();
     this.rebuildHands();
 
     this.el.hud.classList.remove('hidden');
+    this.el.chest.classList.add('hidden');
     this.el.modeTag.textContent = this.peaceful ? 'Peaceful' : 'Adventure';
     this.el.modeTag.classList.toggle('peace', this.peaceful);
 
     this.started = true;
     this.dead = false;
+    // A direction held when the last game ended is not held in this one.
+    this.releaseControls();
     this.pointerAimed = false;
     this.keyAim = null;
     this.updateCamera();
@@ -670,6 +826,9 @@ export class GameScene extends Phaser.Scene {
     p.onGround = false;
     p.hp = p.maxHp;
     p.o2 = p.maxO2;
+    // The island hands the hunger back along with everything else.
+    p.hunger = p.maxHunger;
+    this.starveTimer = 0;
     p.fallFrom = p.y;
     p.flying = false;
     this.flight = 1;
@@ -687,7 +846,8 @@ export class GameScene extends Phaser.Scene {
     this.el.death.classList.add('hidden');
     this.dead = false;
     startMusic('island');
-    this.pointerDown = false;
+    // Whatever was held when the island won is let go with it.
+    this.releaseControls();
     this.spawnPlayer();
     this.updateCamera();
     this.refreshHud();
@@ -701,8 +861,7 @@ export class GameScene extends Phaser.Scene {
     sfx('die');
     // The band goes quiet with the survivor, and comes back with them.
     stopMusic();
-    this.pointerDown = false;
-    this.using = false;
+    this.releaseControls();
     this.el.deathInfo.textContent = reason || 'The island has had enough of you.';
     this.el.death.classList.remove('hidden');
   }
@@ -790,6 +949,11 @@ export class GameScene extends Phaser.Scene {
         this.aim.wx = cx + p.face * 20;
         this.aim.wy = cy;
       }
+    } else {
+      // The point a finger or the mouse picked, held at the same distance and
+      // the same bearing from wherever the survivor now stands.
+      this.aim.wx = cx + this.aimOfs.x;
+      this.aim.wy = cy + this.aimOfs.y;
     }
     this.aim.tx = Math.floor(this.aim.wx / TILE);
     this.aim.ty = Math.floor(this.aim.wy / TILE);
@@ -800,6 +964,7 @@ export class GameScene extends Phaser.Scene {
   held() {
     const id = this.hand[this.slot];
     if (id === 'build') return this.heldBlock();
+    if (id === 'food') return this.heldFood();
     const item = ITEMS[id];
     if (!item) return { name: 'Hands', kind: 'none', reach: 4 };
     if (item.kind === 'tool') {
@@ -846,6 +1011,21 @@ export class GameScene extends Phaser.Scene {
     const item = ITEMS[this.buildId];
     if (!item) return { name: 'Hands', kind: 'none', reach: 4 };
     return { name: item.name, kind: 'block', tile: item.tile, reach: 5, id: this.buildId };
+  }
+
+  // The food slot is the same trick: one slot, and whichever thing in the pack
+  // is worth eating, from a berry up to the stew a pot makes of it.
+  heldFood() {
+    const item = ITEMS[this.foodId];
+    if (!item) return { name: 'Hands', kind: 'none', reach: 4 };
+    return {
+      name: item.name,
+      kind: 'food',
+      reach: 4,
+      id: this.foodId,
+      hunger: item.hunger || 0,
+      cook: item.cook || null
+    };
   }
 
   // ---------------------------------------------------------------- wings --
@@ -1151,9 +1331,248 @@ export class GameScene extends Phaser.Scene {
       this.rest(t.x, t.y);
       return;
     }
+    // A chest answers the hand whatever it is holding.
+    if (here === T.CHEST) {
+      this.openChest(t.x, t.y);
+      return;
+    }
+    // What the hand is pointed at decides whether food is eaten or cooked: a
+    // fire takes it and gives it back changed, and anywhere else it is a meal.
+    if (item.kind === 'food') {
+      if (here === T.CAMPFIRE || here === T.POT) this.cook(t.x, t.y, here, item);
+      else this.eat(item);
+      return;
+    }
     if (item.kind === 'block') this.place(t.x, t.y, item.id);
     else if (item.kind === 'tool') this.mine(t.x, t.y, item);
     else if (item.kind === 'weapon') this.attack(item);
+  }
+
+  // Eating: whatever the food gives, taken out of the number carried.
+  eat(item) {
+    const p = this.p;
+    const have = this.mats[item.id] || 0;
+    if (have <= 0) return;
+    // A button held down is one meal, not the whole pack.
+    if (this.attackCool > 0) return;
+    if (p.hunger >= p.maxHunger - 0.5) {
+      if (this.ammoTimer <= 0) {
+        this.toast('You are not hungry');
+        this.ammoTimer = 1.2;
+      }
+      return;
+    }
+    this.mats[item.id] = have - 1;
+    p.hunger = Math.min(p.maxHunger, p.hunger + (item.hunger || 0));
+    this.attackCool = 0.45;
+    this.swing = this.swingDur * 0.6;
+    sfx('eat');
+    haptic('tick');
+    this.toast('Ate ' + item.name.toLowerCase() + ', +' + (item.hunger || 0) + ' hunger');
+    this.matsChanged();
+    this.refreshHud();
+  }
+
+  // A fire cooks, and a pot set beside a fire makes a stew of whatever it is
+  // given. What goes on comes out of the pack, one for one.
+  cook(tx, ty, station, item) {
+    if ((this.mats[item.id] || 0) <= 0) return;
+    // One piece of food goes on the fire for each press of the button.
+    if (this.attackCool > 0) return;
+    if (!item.cook) {
+      // There is nothing more done to a meal: it is eaten where it stands.
+      this.eat(item);
+      return;
+    }
+    if (station === T.POT && !this.fireNear(tx, ty)) {
+      if (this.ammoTimer <= 0) {
+        this.toast('The pot needs a fire beside it');
+        this.ammoTimer = 1.2;
+      }
+      return;
+    }
+    const out = station === T.POT ? 'stew' : item.cook;
+    this.mats[item.id] -= 1;
+    this.mats[out] = (this.mats[out] || 0) + 1;
+    this.attackCool = 0.5;
+    this.effects.push({
+      type: 'flash',
+      x: tx * TILE + TILE / 2,
+      y: ty * TILE + TILE / 2,
+      life: 0.28,
+      max: 0.28,
+      color: 0xffb05a
+    });
+    this.swing = this.swingDur;
+    sfx('cook');
+    haptic('craft');
+    this.toast('Cooked ' + item.name.toLowerCase() + ' into ' + ITEMS[out].name.toLowerCase() +
+      (station === T.POT ? ' in the pot' : ' on the fire'));
+    this.matsChanged();
+    this.refreshHud();
+  }
+
+  // A fire within a step of a point, which is the one thing a pot is worth
+  // anything standing beside.
+  fireNear(tx, ty) {
+    for (let y = ty - 2; y <= ty + 1; y += 1) {
+      for (let x = tx - 2; x <= tx + 2; x += 1) {
+        if (this.tileAt(x, y) === T.CAMPFIRE) return true;
+      }
+    }
+    return false;
+  }
+
+  // --------------------------------------------------------------- chests --
+
+  // A chest put down in the world, taking back whatever the last chest that
+  // was picked up had inside it.
+  addChest(tx, ty) {
+    const loose = this.chestLoose.pop();
+    this.chests.push({ tx: tx, ty: ty, items: loose && loose.items ? loose.items : [] });
+  }
+
+  chestAt(tx, ty) {
+    for (let i = 0; i < this.chests.length; i += 1) {
+      if (this.chests[i].tx === tx && this.chests[i].ty === ty) return this.chests[i];
+    }
+    return null;
+  }
+
+  // A chest broken comes up whole, its stacks still in it, and they stay there
+  // until it is put down again.
+  pickUpChest(tx, ty) {
+    for (let i = 0; i < this.chests.length; i += 1) {
+      const c = this.chests[i];
+      if (c.tx !== tx || c.ty !== ty) continue;
+      this.chests.splice(i, 1);
+      if (this.chestOpen && this.chestOpen.tx === tx && this.chestOpen.ty === ty) {
+        this.closeChest();
+      }
+      if (c.items.length === 0) return;
+      this.chestLoose.push({ items: c.items });
+      const n = c.items.length;
+      this.toast('Chest picked up with ' + n + (n > 1 ? ' stacks' : ' stack') + ' inside');
+      return;
+    }
+  }
+
+  openChest(tx, ty) {
+    if (!this.started || this.dead || this.resting) return;
+    const record = this.chestAt(tx, ty);
+    if (!record) return;
+    this.paused = true;
+    this.releaseControls();
+    this.chestOpen = { tx: tx, ty: ty };
+    this.renderChest();
+    this.el.chest.classList.remove('hidden');
+    sfx('chest');
+    haptic('tick');
+  }
+
+  closeChest() {
+    this.el.chest.classList.add('hidden');
+    this.chestOpen = null;
+    this.paused = false;
+    sfx('click');
+    this.refreshHud();
+  }
+
+  // What is in the chest, and what is in the pack, as two shelves of taps: one
+  // puts a stack of something in, and one takes it back out.
+  renderChest() {
+    const body = this.el.chestBody;
+    const record = this.chestOpen ? this.chestAt(this.chestOpen.tx, this.chestOpen.ty) : null;
+    if (!record) {
+      this.closeChest();
+      return;
+    }
+    let inside = '';
+    for (let i = 0; i < CHEST_SLOTS; i += 1) {
+      const slot = record.items[i];
+      inside += '<button class="chestslot' + (slot ? '' : ' empty') + '" data-take="' + i + '">' +
+        '<i></i><span>' + (slot ? slot.n : '') + '</span></button>';
+    }
+    let pack = '';
+    for (let i = 0; i < PACK_KEYS.length; i += 1) {
+      const id = PACK_KEYS[i];
+      const have = this.mats[id] || 0;
+      if (have <= 0) continue;
+      pack += '<button class="chestslot" data-put="' + id + '"><i></i><span>' + have + '</span></button>';
+    }
+    if (pack === '') pack = '<p class="hint">The pack is empty.</p>';
+    body.innerHTML =
+      '<div class="chesthead">In the chest <em>' + record.items.length + ' / ' + CHEST_SLOTS + '</em></div>' +
+      '<div class="chestgrid">' + inside + '</div>' +
+      '<div class="chesthead">In the pack</div>' +
+      '<div class="chestgrid">' + pack + '</div>';
+
+    const takes = body.querySelectorAll('button[data-take]');
+    for (let i = 0; i < takes.length; i += 1) {
+      const b = takes[i];
+      const index = Number(b.getAttribute('data-take'));
+      const slot = record.items[index];
+      if (!slot) continue;
+      const box = b.querySelector('i');
+      if (box) box.appendChild(itemIcon(slot.id, 1));
+      b.addEventListener('click', () => this.chestTake(record, index));
+    }
+    const puts = body.querySelectorAll('button[data-put]');
+    for (let i = 0; i < puts.length; i += 1) {
+      const b = puts[i];
+      const id = b.getAttribute('data-put');
+      const box = b.querySelector('i');
+      if (box) box.appendChild(itemIcon(id, 1));
+      b.addEventListener('click', () => this.chestPut(record, id));
+    }
+  }
+
+  // One stack out of the pack goes into the chest: onto the stack of that kind
+  // already in it, and into a free slot when there is one.
+  chestPut(record, id) {
+    const have = this.mats[id] || 0;
+    if (have <= 0) return;
+    const want = Math.min(have, CHEST_STACK);
+    let left = want;
+    for (let i = 0; i < record.items.length; i += 1) {
+      const slot = record.items[i];
+      if (slot.id !== id) continue;
+      const room = CHEST_STACK - slot.n;
+      if (room <= 0) continue;
+      const take = Math.min(room, left);
+      slot.n += take;
+      left -= take;
+      if (left <= 0) break;
+    }
+    if (left > 0 && record.items.length < CHEST_SLOTS) {
+      record.items.push({ id: id, n: left });
+      left = 0;
+    }
+    const moved = want - left;
+    if (moved <= 0) {
+      this.toast('The chest is full');
+      haptic('impact');
+      return;
+    }
+    this.mats[id] = have - moved;
+    sfx('click');
+    haptic('tick');
+    this.matsChanged();
+    this.refreshHud();
+    this.renderChest();
+  }
+
+  // A stack comes back out of the chest, whole, into the pack.
+  chestTake(record, index) {
+    const slot = record.items[index];
+    if (!slot) return;
+    this.mats[slot.id] = (this.mats[slot.id] || 0) + slot.n;
+    record.items.splice(index, 1);
+    sfx('click');
+    haptic('tick');
+    this.matsChanged();
+    this.refreshHud();
+    this.renderChest();
   }
 
   // -------------------------------------------------------------- weapons --
@@ -1449,8 +1868,9 @@ export class GameScene extends Phaser.Scene {
   rest(tx, ty) {
     if (this.resting || this.dead) return;
     this.resting = true;
-    this.using = false;
-    this.pointerDown = false;
+    // A finger still on the walk while the world fades is let go, so waking
+    // does not set the survivor walking by themselves.
+    this.releaseControls();
     this.spawnPoint = { x: tx, y: ty };
     const cam = this.cameras.main;
     cam.fadeOut(280, 0, 0, 0);
@@ -1517,8 +1937,19 @@ export class GameScene extends Phaser.Scene {
     const id = this.world.tiles[idx];
     if (id === T.BEDROCK || id === T.AIR) return;
     this.world.tiles[idx] = T.AIR;
-    if (id === T.TORCH) this.dropTorch(tx, ty);
-    if (def.drop) this.mats[def.drop] = (this.mats[def.drop] || 0) + 1;
+    if (id === T.TORCH || id === T.CAMPFIRE) this.dropTorch(tx, ty);
+    // A picked bush grows back after a while, so the green places keep
+    // feeding whoever stays long enough to come back for them.
+    if (id === T.BUSH) this.bushRegrow.push({ x: tx, y: ty, at: this.clock + 80 });
+    // A seed dug back up is no longer growing where it was.
+    if (id === T.SAPLING) this.dropSapling(tx, ty);
+    // A chest comes up whole, with everything that was inside it.
+    if (id === T.CHEST) this.pickUpChest(tx, ty);
+    if (def.drop) {
+      const n = def.dropCount || 1;
+      this.mats[def.drop] = (this.mats[def.drop] || 0) + n;
+      if (def.drop === 'berry') this.toast('Picked ' + n + ' berries');
+    }
     // Cutting a trunk brings the whole tree down, canopy and all.
     if (id === T.WOOD) this.fellTree(tx, ty);
     sfx('break');
@@ -1550,12 +1981,27 @@ export class GameScene extends Phaser.Scene {
       top = y;
       y -= 1;
     }
+    // An apple tree is told by its canopy: the apples come down with it, and
+    // one of them keeps a seed to grow another one somewhere else.
+    let apples = 0;
     for (let yy = top - 3; yy <= top + 1; yy += 1) {
       if (yy < 1) continue;
       for (let xx = tx - 3; xx <= tx + 3; xx += 1) {
         if (xx < 0 || xx >= width) continue;
-        if (tiles[yy * width + xx] === T.LEAVES) tiles[yy * width + xx] = T.AIR;
+        const id = tiles[yy * width + xx];
+        if (id === T.LEAVES) tiles[yy * width + xx] = T.AIR;
+        else if (id === T.APPLE) {
+          tiles[yy * width + xx] = T.AIR;
+          apples += 1;
+        }
       }
+    }
+    if (apples > 0) {
+      const n = Math.max(1, Math.round(apples / 7));
+      this.mats.apple = (this.mats.apple || 0) + n;
+      this.mats.appleseed = (this.mats.appleseed || 0) + 1;
+      this.toast('An apple tree comes down: ' + n + (n > 1 ? ' apples' : ' apple') +
+        ' and a seed to plant');
     }
     sfx('tree');
   }
@@ -1576,7 +2022,12 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.world.tiles[ty * this.world.width + tx] = item.tile;
-    if (item.tile === T.TORCH) this.addTorch(tx, ty);
+    if (item.tile === T.TORCH || item.tile === T.CAMPFIRE) this.addTorch(tx, ty);
+    // A seed put down is a young tree with its own clock on it.
+    if (item.tile === T.SAPLING) this.saplings.push({ x: tx, y: ty, at: this.clock + 90 });
+    // A chest keeps its ten stacks wherever it is put down, so a chest that
+    // has been picked up is the same chest when it lands again.
+    if (item.tile === T.CHEST) this.addChest(tx, ty);
     this.mats[id] = have - 1;
     sfx('place');
     this.swing = this.swingDur;
@@ -1587,6 +2038,10 @@ export class GameScene extends Phaser.Scene {
 
   toggleCraft() {
     if (!this.started || this.dead) return;
+    if (!this.el.chest.classList.contains('hidden')) {
+      this.closeChest();
+      return;
+    }
     if (!this.el.gear.classList.contains('hidden')) {
       this.closeGear();
       return;
@@ -1598,8 +2053,7 @@ export class GameScene extends Phaser.Scene {
   openCraft() {
     if (!this.started || this.dead || this.resting) return;
     this.paused = true;
-    this.using = false;
-    this.pointerDown = false;
+    this.releaseControls();
     this.renderCraft();
     this.el.craft.classList.remove('hidden');
     sfx('click');
@@ -1631,6 +2085,36 @@ export class GameScene extends Phaser.Scene {
     return out;
   }
 
+  // The book learns what the island can make: a thing is written into it for
+  // good the first time the survivor has held everything it takes, and after
+  // that it is there to read, even with the pack empty again.
+  updateKnown() {
+    for (let i = 0; i < RECIPES.length; i += 1) {
+      const r = RECIPES[i];
+      if (this.known[r.id]) continue;
+      const keys = Object.keys(r.cost);
+      let all = true;
+      for (let k = 0; k < keys.length; k += 1) {
+        if ((this.mats[keys[k]] || 0) < r.cost[keys[k]]) {
+          all = false;
+          break;
+        }
+      }
+      if (all) this.known[r.id] = true;
+    }
+  }
+
+  // How much of a shelf the book has learned, which is what decides whether
+  // the shelf is worth a tab of its own.
+  knownCount(cat) {
+    const list = this.recipesIn(cat);
+    let n = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      if (this.known[list[i].id]) n += 1;
+    }
+    return n;
+  }
+
   // A thing is worth making once. Past that it is the next tier that counts.
   alreadyMade(recipe) {
     const gives = recipe.gives;
@@ -1656,20 +2140,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   renderPack() {
-    const keys = [
-      'wood',
-      'stone',
-      'dirt',
-      'copper',
-      'iron',
-      'gold',
-      'mythril',
-      'arrow',
-      'shuriken',
-      'torch',
-      'door',
-      'bedroll'
-    ];
+    const keys = PACK_KEYS;
     this.el.craftPack.innerHTML = '';
     for (let i = 0; i < keys.length; i += 1) {
       const key = keys[i];
@@ -1685,11 +2156,24 @@ export class GameScene extends Phaser.Scene {
   }
 
   renderCraft() {
+    // The book opens on a shelf that has something written on it. Nothing
+    // learned is ever forgotten, so this only matters the first time it opens,
+    // when the shelves are still empty and there is nothing to show but how to
+    // fill them.
+    if (this.cat !== 'bench' && this.knownCount(this.cat) === 0) {
+      for (let i = 0; i < CATEGORIES.length; i += 1) {
+        if (this.knownCount(CATEGORIES[i].id) > 0) {
+          this.cat = CATEGORIES[i].id;
+          break;
+        }
+      }
+    }
     let tabs = '';
     for (let i = 0; i < CATEGORIES.length; i += 1) {
       const c = CATEGORIES[i];
       // The bench has nothing to make, so it never runs out and always shows.
-      if (c.id !== 'bench' && this.recipesIn(c.id).length === 0) continue;
+      // Every other shelf is in the book once there is something on it.
+      if (c.id !== 'bench' && this.knownCount(c.id) === 0) continue;
       tabs += '<button class="tab' + (this.cat === c.id ? ' on' : '') + '" data-cat="' + c.id + '">' +
         c.name + '</button>';
     }
@@ -1710,7 +2194,18 @@ export class GameScene extends Phaser.Scene {
     }
 
     const near = this.nearTable();
-    const list = this.recipesIn(this.cat);
+    // Only what the book has learned is on the shelf: a recipe it has never
+    // been shown the makings of is not one the survivor knows to want.
+    const shelf = this.recipesIn(this.cat);
+    const list = [];
+    for (let i = 0; i < shelf.length; i += 1) {
+      if (this.known[shelf[i].id]) list.push(shelf[i]);
+    }
+    if (list.length === 0) {
+      this.el.craftList.innerHTML = '<p class="hint">Nothing on this shelf yet. Gather what ' +
+        'the island has, and the book lists what that makes.</p>';
+      return;
+    }
     let html = '';
     for (let i = 0; i < list.length; i += 1) {
       const r = list[i];
@@ -1790,6 +2285,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   matsChanged() {
+    this.updateKnown();
     this.rebuildHands();
     this.refreshPin();
   }
@@ -2079,6 +2575,10 @@ export class GameScene extends Phaser.Scene {
 
   toggleGear() {
     if (!this.started || this.dead || this.resting) return;
+    if (!this.el.chest.classList.contains('hidden')) {
+      this.closeChest();
+      return;
+    }
     if (!this.el.craft.classList.contains('hidden')) {
       this.closeCraft();
       return;
@@ -2090,8 +2590,7 @@ export class GameScene extends Phaser.Scene {
   openGear() {
     if (!this.started || this.dead || this.resting) return;
     this.paused = true;
-    this.using = false;
-    this.pointerDown = false;
+    this.releaseControls();
     this.renderGear();
     this.el.gear.classList.remove('hidden');
     sfx('click');
@@ -2266,7 +2765,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   // What the survivor is carrying, in the order the ten slots take it: the
-  // tools, then whatever weapons they have made, then one slot for building.
+  // tools, then whatever weapons they have made, then one slot for food and one
+  // for building.
   hands() {
     const list = ['axe', 'spade', 'pickaxe'];
     // Every blade the survivor has, the made ones first and then the three the
@@ -2279,6 +2779,14 @@ export class GameScene extends Phaser.Scene {
     if (this.weapons.laser) list.push('laser');
     if ((this.mats.shuriken || 0) > 0) list.push('shuriken');
     if (this.weapons.grapple) list.push('grapple');
+    // Food comes before the blocks, so that a slot at the end of a full hotbar
+    // — the ones the ten buttons cannot show — is never the one thing hunger
+    // will not wait for.
+    let anyFood = false;
+    for (let i = 0; i < FOODS.length; i += 1) {
+      if ((this.mats[FOODS[i]] || 0) > 0) anyFood = true;
+    }
+    if (anyFood) list.push('food');
     let anyBlock = false;
     for (let i = 0; i < PLACEABLES.length; i += 1) {
       if ((this.mats[PLACEABLES[i]] || 0) > 0) anyBlock = true;
@@ -2288,6 +2796,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   rebuildHands() {
+    // The food slot shows whatever is left in the pack, best first.
+    if (this.foodId && (this.mats[this.foodId] || 0) <= 0) this.foodId = null;
+    if (!this.foodId) {
+      for (let i = 0; i < FOODS.length; i += 1) {
+        if ((this.mats[FOODS[i]] || 0) > 0) {
+          this.foodId = FOODS[i];
+          break;
+        }
+      }
+    }
     if (this.buildId && (this.mats[this.buildId] || 0) <= 0) this.buildId = null;
     if (!this.buildId) {
       for (let i = 0; i < PLACEABLES.length; i += 1) {
@@ -2298,7 +2816,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     const list = this.hands();
-    const sig = list.join(',') + '#' + (this.buildId || '');
+    const sig = list.join(',') + '#' + (this.buildId || '') + '#' + (this.foodId || '');
     if (sig === this.handSig) {
       this.refreshHotbar();
       return;
@@ -2321,6 +2839,7 @@ export class GameScene extends Phaser.Scene {
     if (id === 'bow') return this.mats.arrow || 0;
     if (id === 'shuriken') return this.mats.shuriken || 0;
     if (id === 'build') return this.buildId ? this.mats[this.buildId] || 0 : 0;
+    if (id === 'food') return this.foodId ? this.mats[this.foodId] || 0 : 0;
     if (ITEMS[id] && ITEMS[id].kind === 'block') return this.mats[id] || 0;
     return 0;
   }
@@ -2341,6 +2860,23 @@ export class GameScene extends Phaser.Scene {
     haptic('tick');
   }
 
+  // Tapping the food slot again turns it over to the next thing in the pack,
+  // which is the meal worth the most hunger first and the plain berry last.
+  cycleFood() {
+    const have = [];
+    for (let i = FOODS.length - 1; i >= 0; i -= 1) {
+      if ((this.mats[FOODS[i]] || 0) > 0) have.push(FOODS[i]);
+    }
+    if (have.length === 0) return;
+    const at = have.indexOf(this.foodId);
+    this.foodId = have[(at + 1) % have.length];
+    this.handSig = '';
+    this.refreshHotbar();
+    this.toast('Now holding ' + ITEMS[this.foodId].name.toLowerCase());
+    sfx('click');
+    haptic('tick');
+  }
+
   refreshHotbar() {
     this.refreshUseButton();
     if (!this.slotEls) return;
@@ -2351,7 +2887,7 @@ export class GameScene extends Phaser.Scene {
       const locked = item && item.kind === 'tool' && !this.tools[s.id];
       s.el.classList.toggle('locked', !!locked);
       s.el.classList.toggle('active', i === this.slot);
-      const iconId = s.id === 'build' ? this.buildId : s.id;
+      const iconId = s.id === 'build' ? this.buildId : s.id === 'food' ? this.foodId : s.id;
       if (iconId) {
         const tier = this.iconTier(iconId);
         const key = iconId + ':' + tier;
@@ -2375,7 +2911,7 @@ export class GameScene extends Phaser.Scene {
     const el = this.el.btnUse;
     if (!el) return;
     const id = this.hand[this.slot];
-    const iconId = id === 'build' ? this.buildId : id;
+    const iconId = id === 'build' ? this.buildId : id === 'food' ? this.foodId : id;
     if (!iconId) {
       if (this.useSig === 'none') return;
       this.useSig = 'none';
@@ -2395,6 +2931,10 @@ export class GameScene extends Phaser.Scene {
     if (!id) return;
     if (id === 'build' && this.slot === i) {
       this.cycleBuild();
+      return;
+    }
+    if (id === 'food' && this.slot === i) {
+      this.cycleFood();
       return;
     }
     const item = ITEMS[id];
@@ -2426,6 +2966,15 @@ export class GameScene extends Phaser.Scene {
       this.lastAir = air;
       this.el.oxygenFill.style.width = air + '%';
       this.el.oxygen.classList.toggle('hidden', air >= 100);
+    }
+
+    // The belly, which is on screen from the first frame to the last: it is the
+    // one bar nothing but eating fills again.
+    const hunger = Math.max(0, Math.round((p.hunger / p.maxHunger) * 100));
+    if (hunger !== this.lastHunger) {
+      this.lastHunger = hunger;
+      this.el.hungerFill.style.width = hunger + '%';
+      this.el.hungerbar.classList.toggle('low', hunger <= 20);
     }
 
     // The flight of the pair on the back, which is only on screen while one is
@@ -2514,6 +3063,100 @@ export class GameScene extends Phaser.Scene {
     const ty = Math.floor((p.y + p.h / 2) / TILE);
     const surface = this.world && this.world.surface ? this.world.surface[tx] || 0 : 0;
     return ty - surface;
+  }
+
+  // The belly empties with every step and every hour, mends the survivor while
+  // it is still full enough to give something back, and once there is nothing
+  // left in it the island starves them a little at a time.
+  updateHunger(dt) {
+    const p = this.p;
+    const walking = p.onGround && !p.inWater && Math.abs(p.vx) > 24;
+    p.hunger = Math.max(0, p.hunger - (walking ? 0.19 : 0.12) * dt);
+    if (p.hunger > 70 && p.hp < p.maxHp) {
+      p.hp = Math.min(p.maxHp, p.hp + dt * 0.6);
+    }
+    if (p.hunger > 0) {
+      this.starveTimer = 0;
+      return;
+    }
+    this.starveTimer += dt;
+    if (this.starveTimer >= 1.8) {
+      this.starveTimer = 0;
+      this.hurt(6, 'hunger', true);
+    }
+  }
+
+  // A picked bush grows back where it stood, once the island has had the time
+  // to grow another one there.
+  updateBushes() {
+    if (this.bushRegrow.length === 0) return;
+    for (let i = this.bushRegrow.length - 1; i >= 0; i -= 1) {
+      const b = this.bushRegrow[i];
+      if (this.clock < b.at) continue;
+      this.bushRegrow.splice(i, 1);
+      if (this.tileAt(b.x, b.y) === T.AIR) {
+        this.world.tiles[b.y * this.world.width + b.x] = T.BUSH;
+      }
+    }
+  }
+
+  // A seed put in the ground grows into an apple tree of its own, in its own
+  // time, and waits for the room when something has been built over it.
+  updateSaplings() {
+    if (this.saplings.length === 0) return;
+    for (let i = this.saplings.length - 1; i >= 0; i -= 1) {
+      const s = this.saplings[i];
+      if (this.clock < s.at) continue;
+      if (this.growTree(s.x, s.y)) this.saplings.splice(i, 1);
+      else s.at = this.clock + 6;
+    }
+  }
+
+  // The tree a seed becomes: a trunk of five to seven blocks with a canopy of
+  // apples over it. Nothing grows into a hill or a roof, so a seed with no room
+  // over it stays a seed and waits.
+  growTree(tx, ty) {
+    const width = this.world.width;
+    const tiles = this.world.tiles;
+    if (this.tileAt(tx, ty) !== T.SAPLING) return true;
+    const height = 5 + Math.floor(Math.random() * 3);
+    for (let k = 1; k <= height; k += 1) {
+      if (ty - k < 1) return false;
+      if (this.tileAt(tx, ty - k) !== T.AIR) return false;
+    }
+    // Nothing grows up through the survivor: a seed with them standing over it
+    // waits until they have stepped away.
+    const p = this.p;
+    if (p.x < (tx + 1) * TILE && p.x + p.w > tx * TILE &&
+      p.y < (ty + 1) * TILE && p.y + p.h > (ty - height) * TILE) return false;
+    tiles[ty * width + tx] = T.AIR;
+    for (let k = 1; k <= height; k += 1) {
+      tiles[(ty - k) * width + tx] = T.WOOD;
+    }
+    const crown = ty - height;
+    const radius = 2 + Math.floor(Math.random() * 2);
+    for (let dy = -2; dy <= 1; dy += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        const xx = tx + dx;
+        const yy = crown + dy;
+        if (xx < 0 || xx >= width || yy < 1) continue;
+        if (Math.abs(dx) + Math.abs(dy) * 1.4 > radius + 0.7) continue;
+        if (tiles[yy * width + xx] === T.AIR) tiles[yy * width + xx] = T.APPLE;
+      }
+    }
+    this.toast('An apple tree grows where the seed went in');
+    sfx('tree');
+    return true;
+  }
+
+  // A seed dug back up is no longer growing where it was.
+  dropSapling(tx, ty) {
+    for (let i = 0; i < this.saplings.length; i += 1) {
+      if (this.saplings[i].x === tx && this.saplings[i].y === ty) {
+        this.saplings.splice(i, 1);
+        return;
+      }
+    }
   }
 
   // The sun climbs, the moon follows it, and the light comes and goes with them.
@@ -2661,6 +3304,32 @@ export class GameScene extends Phaser.Scene {
         ? (dy / flat) * drift + Math.cos(m.timer * 4.4 + m.seed) * 26
         : Math.sin(m.timer * 1.6 + m.seed) * 20;
       this.stepAir(m, dt);
+      return;
+    }
+
+    if (m.kind === 'chicken') {
+      // A chicken goes about its own day, and runs the moment the survivor
+      // comes near; a step it cannot walk up it hops instead of stopping.
+      m.wander = (m.wander || 0) - dt;
+      if (m.wander <= 0) {
+        m.wander = 1.1 + Math.random() * 2.2;
+        const turn = Math.random();
+        m.dir = turn < 0.35 ? 0 : turn < 0.68 ? -1 : 1;
+      }
+      if (dist < 7) {
+        m.dir = dx > 0 ? -1 : 1;
+        m.vx = m.dir * def.flee;
+      } else {
+        m.vx = (m.dir || 0) * def.speed * 0.55;
+      }
+      if (m.vx !== 0) m.face = m.vx > 0 ? 1 : -1;
+      if (m.onGround && m.dir !== 0 &&
+        this.solidBox(m.x + m.dir * 3, m.y, m.w, m.h) &&
+        !this.solidBox(m.x + m.dir * 3, m.y - TILE, m.w, m.h)) {
+        m.vy = -190;
+        m.onGround = false;
+      }
+      this.stepBody(m, dt);
       return;
     }
 
@@ -2984,7 +3653,7 @@ export class GameScene extends Phaser.Scene {
     // The three in their halls are not counted in the crowd of the dark.
     let awake = 0;
     for (let i = 0; i < this.mobs.length; i += 1) {
-      if (!this.mobs[i].boss) awake += 1;
+      if (!this.mobs[i].boss && this.mobs[i].kind !== 'chicken') awake += 1;
     }
     if (awake >= MOB_MAX) return;
     const p = this.p;
@@ -3030,6 +3699,67 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  // Chickens are the island's own and not the dark's: they come out in daylight
+  // and at night, in a peaceful world as much as in any other, and there are
+  // never many of them near one place.
+  updateCritters(dt) {
+    this.chickenTimer -= dt;
+    if (this.chickenTimer > 0) return;
+    this.chickenTimer = 3.5;
+    let near = 0;
+    for (let i = 0; i < this.mobs.length; i += 1) {
+      if (this.mobs[i].kind === 'chicken') near += 1;
+    }
+    if (near >= 6) return;
+    const p = this.p;
+    const pcx = (p.x + p.w / 2) / TILE;
+    const pcy = (p.y + p.h / 2) / TILE;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const away = 9 + Math.random() * 16;
+      const tx = Math.round(pcx + Math.cos(angle) * away);
+      const ty = Math.round(pcy + Math.sin(angle) * away);
+      if (!this.chickenSpot(tx, ty)) continue;
+      const def = MOB_DEFS.chicken;
+      this.mobs.push({
+        kind: 'chicken',
+        w: def.w,
+        h: def.h,
+        x: tx * TILE + (TILE - def.w) / 2,
+        y: ty * TILE + TILE - def.h,
+        vx: 0,
+        vy: 0,
+        hp: def.hp,
+        face: Math.random() < 0.5 ? -1 : 1,
+        onGround: false,
+        dead: false,
+        flash: 0,
+        touch: 0,
+        timer: 0,
+        seed: Math.random() * 6.283,
+        shoot: 1,
+        hop: 0,
+        wander: 0,
+        dir: 0
+      });
+      return;
+    }
+  }
+
+  // Where a chicken can stand: on the island's own back, on something solid,
+  // with air over it and no water under its feet.
+  chickenSpot(tx, ty) {
+    const w = this.world.width;
+    const h = this.world.height;
+    if (tx < 4 || tx >= w - 4 || ty < 6 || ty >= h - 4) return false;
+    const surface = this.world.surface ? this.world.surface[tx] || 0 : 0;
+    if (ty - surface > 2) return false;
+    if (this.tileAt(tx, ty) !== T.AIR || this.tileAt(tx, ty - 1) !== T.AIR) return false;
+    if (!this.solidTile(tx, ty + 1)) return false;
+    if (this.tileAt(tx, ty + 1) === T.WATER) return false;
+    return true;
+  }
+
   // The first of the dark within reach of a point, for a blade or a shot.
   mobAt(wx, wy, r) {
     for (let i = 0; i < this.mobs.length; i += 1) {
@@ -3051,6 +3781,8 @@ export class GameScene extends Phaser.Scene {
     if (!m || m.dead) return;
     m.hp -= dmg;
     m.flash = 0.16;
+    // A chicken has something to say about being hit.
+    if (m.kind === 'chicken') sfx('cluck');
     if (fromX !== undefined) {
       const away = m.x + m.w / 2 < fromX ? -1 : 1;
       m.x += away * 3;
@@ -3276,13 +4008,17 @@ export class GameScene extends Phaser.Scene {
     const g = this.gfx;
     if (!g) return;
     g.clear();
-    if (!this.started || this.dead) return;
+    if (!this.started || this.dead) {
+      if (this.lurkGfx) this.lurkGfx.clear();
+      return;
+    }
     this.drawAimMark(g);
     this.drawMobs(g);
     this.drawLairs(g);
     this.drawShots(g);
     this.drawPlayer(g);
     this.drawEffects(g);
+    this.drawLurkers();
   }
 
   drawShots(g) {
@@ -3475,13 +4211,40 @@ export class GameScene extends Phaser.Scene {
         g.fillRect(x + m.w - 5, top + 4, 2, 2);
       } else if (m.kind === 'bat') {
         const flap = Math.sin(m.timer * 16) > 0 ? 0 : 3;
-        g.fillStyle(0x2a2233, 1);
-        g.fillRect(x + 4, y + 3, 4, 6);
+        // A violet body between two wings, light enough that the bat is a bat
+        // and not a piece of the night with teeth in it.
+        g.fillStyle(0x4a3d63, 1);
         g.fillRect(x + 1, y + flap, 3, 3);
         g.fillRect(x + 8, y + flap, 3, 3);
-        g.fillStyle(0xffb84a, 1);
-        g.fillRect(x + 4, y + 4, 1, 1);
-        g.fillRect(x + 7, y + 4, 1, 1);
+        g.fillStyle(0x5b4b78, 1);
+        g.fillRect(x + 4, y + 3, 4, 6);
+        g.fillStyle(0x2f2640, 1);
+        g.fillRect(x + 4, y + 8, 4, 1);
+        g.fillStyle(0xffc04a, 1);
+        g.fillRect(x + 4, y + 4, 1, 2);
+        g.fillRect(x + 7, y + 4, 1, 2);
+      } else if (m.kind === 'chicken') {
+        // A plump white bird with a red comb, two thin legs and a beak that
+        // goes down now and then to peck.
+        const peck = Math.sin(m.timer * 7) > 0.75 ? 2 : 0;
+        const head = m.face > 0 ? 6 : 2;
+        g.fillStyle(0xd8a03a, 1);
+        g.fillRect(x + 3, y + 9, 1, 2);
+        g.fillRect(x + 6, y + 9, 1, 2);
+        g.fillStyle(0xe8e2d4, 1);
+        g.fillRect(x + 1, y + 3, 8, 6);
+        g.fillStyle(0xf6f2e8, 1);
+        g.fillRect(x + 2, y + 4, 6, 3);
+        g.fillStyle(0xc9c2b0, 1);
+        g.fillRect(x + 1, y + 8, 8, 1);
+        g.fillStyle(0xf2f0e8, 1);
+        g.fillRect(x + head, y + 1 + peck, 3, 4);
+        g.fillStyle(0xd23a2a, 1);
+        g.fillRect(x + head, y + peck, 2, 2);
+        g.fillStyle(0xf2b23a, 1);
+        g.fillRect(x + (m.face > 0 ? head + 3 : head - 2), y + 2 + peck, 2, 1);
+        g.fillStyle(0x1b1410, 1);
+        g.fillRect(x + head + (m.face > 0 ? 1 : 0), y + 2 + peck, 1, 1);
       } else if (m.kind === 'worm') {
         g.fillStyle(0xc3a48c, 1);
         for (let k = 0; k < 3; k += 1) {
@@ -3515,6 +4278,59 @@ export class GameScene extends Phaser.Scene {
       }
       if (m.flash > 0) {
         g.fillStyle(0xffffff, Math.min(0.7, m.flash * 4));
+        g.fillRect(x, y, m.w, m.h);
+      }
+    }
+  }
+
+  // The night is laid over the world, and a monster under it is a shadow until
+  // it is already on top of a survivor. So what the dark brings is drawn once
+  // more above the dark: the light of its eyes, and a breath of the body around
+  // them, as strong as the night is deep.
+  drawLurkers() {
+    const g = this.lurkGfx;
+    if (!g) return;
+    g.clear();
+    if (!this.mobs) return;
+    // The same dark the night layer is drawn with, and none of it deep under
+    // the island, where the halls keep their own glows.
+    const reach = Phaser.Math.Clamp(1 - Math.max(0, this.depthBelow() - 3) / 8, 0, 1);
+    const dark = (1 - this.light) * reach;
+    if (dark < 0.04) return;
+    const a = Math.min(1, dark * 1.8);
+    for (let i = 0; i < this.mobs.length; i += 1) {
+      const m = this.mobs[i];
+      if (m.dead) continue;
+      const look = MOB_EYES[m.kind];
+      if (!look) continue;
+      const x = Math.round(m.x);
+      const y = Math.round(m.y);
+      // A blob in the air is squashed, and its eyes go down with it.
+      let oy = 0;
+      if (m.kind === 'slime') {
+        const squash = m.onGround || m.vy > 40 ? 1 : 0.82;
+        oy = m.h - Math.max(6, Math.round(m.h * squash));
+      }
+      // The widest and faintest ring of its own colour goes on first, so the
+      // shape of the thing shows before the light of its eyes does.
+      for (let k = 3; k >= 1; k -= 1) {
+        g.fillStyle(look.glow, 0.055 * a);
+        g.fillRect(x - k * 2, y + oy - k * 2, m.w + k * 4, m.h - oy + k * 4);
+      }
+      // Then the eyes: a soft shine, the light itself, and its brightest point.
+      for (let e = 0; e < look.eyes.length; e += 1) {
+        const ex = x + look.eyes[e][0];
+        const ey = y + oy + look.eyes[e][1];
+        g.fillStyle(look.color, 0.22 * a);
+        g.fillRect(ex - 1, ey - 1, 4, 4);
+        g.fillStyle(look.color, 0.55 * a);
+        g.fillRect(ex, ey, 2, 2);
+        g.fillStyle(0xffffff, 0.8 * a);
+        g.fillRect(ex, ey, 1, 1);
+      }
+      // A blow landed in the dark still has to show where it landed.
+      if (m.flash > 0) {
+        g.fillStyle(0xffffff, Math.min(0.55, m.flash * 3));
         g.fillRect(x, y, m.w, m.h);
       }
     }
@@ -3679,10 +4495,25 @@ export class GameScene extends Phaser.Scene {
       else if (item.tile === T.TORCH) { face = 0xf0a13a; edge = 0x8a5a2b; }
       else if (item.tile === T.DOOR) { face = 0x9c6b38; edge = 0x5e3a1a; }
       else if (item.tile === T.BEDROLL) { face = 0xd9c39a; edge = 0xc05a44; }
+      else if (item.tile === T.CAMPFIRE) { face = 0xf0a13a; edge = 0x8a5a2b; }
+      else if (item.tile === T.POT) { face = 0x4a5058; edge = 0x272c31; }
+      else if (item.tile === T.CHEST) { face = 0xb9834a; edge = 0x6b7480; }
+      else if (item.tile === T.SAPLING) { face = 0x5fbf3f; edge = 0x6f5226; }
       g.fillStyle(face, 1);
       g.fillRect(hx - 1, hy - 1, 5, 5);
       g.fillStyle(edge, 1);
       g.fillRect(hx - 1, hy + 2, 5, 2);
+    } else if (item.kind === 'food') {
+      // A morsel in the hand, in the colour of what it is.
+      let face = 0xc22a3a;
+      if (item.id === 'chicken') face = 0xe8b8a8;
+      else if (item.id === 'roast') face = 0xb06a2c;
+      else if (item.id === 'jam') face = 0xb03a4a;
+      else if (item.id === 'stew') face = 0xc4762a;
+      g.fillStyle(face, 1);
+      g.fillRect(hx - 1, hy - 1, 4, 4);
+      g.fillStyle(0xf6efdc, 1);
+      g.fillRect(hx, hy - 2, 1, 1);
     } else if (item.kind === 'weapon') {
       const steel = item.color ||
         (item.weapon === 'sword' ? TIER_COLOR[item.tier] || 0xffffff : 0x9aa4b4);
@@ -3802,7 +4633,11 @@ export class GameScene extends Phaser.Scene {
     this.updateSound();
     this.updateSky();
     this.updateMobs(this.dt);
+    this.updateCritters(this.dt);
     this.updateLairs();
+    this.updateBushes();
+    this.updateSaplings();
+    this.updateHunger(this.dt);
     this.updateShots(this.dt);
     this.updateGrapple(this.dt);
     this.updateEffects(this.dt);

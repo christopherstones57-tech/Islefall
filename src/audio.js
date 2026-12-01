@@ -254,6 +254,26 @@ const SOUNDS = {
     tone({ type: 'sine', freq: 784, dur: 0.6, gain: 0.08, when: 0.16 });
     tone({ type: 'sine', freq: 1046, dur: 0.9, gain: 0.05, when: 0.34 });
   },
+  // Something eaten: a wet bite, twice.
+  eat() {
+    noise({ dur: 0.09, gain: 0.12, freq: 720, to: 260, q: 1.2, filter: 'lowpass' });
+    noise({ dur: 0.09, gain: 0.09, freq: 620, to: 240, q: 1.2, filter: 'lowpass', when: 0.14 });
+  },
+  // Food put over a fire: the hiss of it, and something beginning to bubble.
+  cook() {
+    noise({ dur: 0.42, gain: 0.11, freq: 3000, to: 900, q: 1.4, when: 0.02 });
+    tone({ type: 'sine', freq: 210, to: 320, dur: 0.4, gain: 0.06, when: 0.1 });
+  },
+  // A chest lid: old wood turning on old hinges.
+  chest() {
+    noise({ dur: 0.22, gain: 0.1, freq: 900, to: 320, q: 1.6, filter: 'lowpass' });
+    tone({ type: 'triangle', freq: 190, to: 130, dur: 0.2, gain: 0.08, when: 0.04 });
+  },
+  // A chicken, on being hit, or on being close to something that wants it.
+  cluck() {
+    tone({ type: 'square', freq: 700, to: 420, dur: 0.07, gain: 0.05, low: 3000 });
+    tone({ type: 'square', freq: 560, to: 380, dur: 0.08, gain: 0.04, when: 0.09, low: 3000 });
+  },
   // A finger on one of the island's own buttons.
   click() {
     tone({ type: 'square', freq: 900, dur: 0.03, gain: 0.045, low: 3200 });

@@ -311,6 +311,29 @@ button:active {
   gap: 3px;
 }
 
+/* What the survivor has eaten stays on screen: hunger is the bar that empties
+   whether or not anyone is watching it, and nothing left in it starves them. */
+#hungerbar {
+  width: 132px;
+  height: 10px;
+  border: 2px solid #11181f;
+  border-radius: 4px;
+  background: #2b2416;
+  overflow: hidden;
+}
+
+#hunger-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(#f2c46a, #b8802a);
+  transition: width 0.12s linear;
+}
+
+/* An empty belly is told in the colour of it before it is told in a hit. */
+#hungerbar.low #hunger-fill {
+  background: linear-gradient(#f0705a, #b93a2a);
+}
+
 /* The air only shows itself when it is running out. */
 #oxygenbar {
   width: 132px;
@@ -773,6 +796,66 @@ button:active {
 
 .pk.none {
   opacity: 0.3;
+}
+
+/* ---------- a chest, and the ten stacks kept in it ---------- */
+
+.chesthead {
+  margin: 10px 0 6px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.chesthead em {
+  font-style: normal;
+  color: var(--wood-lit);
+}
+
+.chestgrid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  padding: 8px;
+  border: 2px solid #22303c;
+  border-radius: 6px;
+  background: rgba(8, 14, 20, 0.7);
+}
+
+.chestslot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0;
+  border: 2px solid #2b3a48;
+  border-radius: 5px;
+  background: #101a22;
+  color: var(--wood-lit);
+  font-size: 11px;
+}
+
+.chestslot i {
+  display: block;
+  width: 22px;
+  height: 22px;
+  line-height: 0;
+}
+
+.chestslot canvas {
+  width: 22px;
+  height: 22px;
+  image-rendering: pixelated;
+}
+
+.chestslot.empty {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.chestslot:active {
+  border-color: var(--leaf);
 }
 
 /* ---------- a recipe pinned to the screen ---------- */

@@ -34,7 +34,13 @@ export const T = {
   CRYSTAL: 24,
   FOSSIL: 25,
   LAIR: 26,
-  SEAL: 27
+  SEAL: 27,
+  CAMPFIRE: 28,
+  POT: 29,
+  BUSH: 30,
+  APPLE: 31,
+  SAPLING: 32,
+  CHEST: 33
 };
 
 // tool: which tool breaks it ('axe', 'spade', 'pick'), null means anything can.
@@ -68,7 +74,13 @@ export const TILE_DEFS = [
   /* 24 */ { name: 'Crystal', solid: true, tool: 'pick', tier: 3, hard: 1.7, drop: 'mythril' },
   /* 25 */ { name: 'Fossil', solid: true, tool: 'pick', tier: 2, hard: 1.2, drop: 'stone' },
   /* 26 */ { name: 'Lair Doorway', solid: true, tool: 'pick', tier: 3, hard: 1.9, drop: null },
-  /* 27 */ { name: 'Seal', solid: false, tool: null, hard: 0, drop: null }
+  /* 27 */ { name: 'Seal', solid: false, tool: null, hard: 0, drop: null },
+  /* 28 */ { name: 'Campfire', solid: false, tool: null, hard: 0.4, drop: 'campfire' },
+  /* 29 */ { name: 'Cooking Pot', solid: false, tool: null, hard: 0.45, drop: 'pot' },
+  /* 30 */ { name: 'Berry Bush', solid: false, tool: null, hard: 0.16, drop: 'berry', dropCount: 2 },
+  /* 31 */ { name: 'Apple Leaves', solid: false, tool: 'axe', hard: 0.14, drop: null },
+  /* 32 */ { name: 'Apple Sapling', solid: false, tool: null, hard: 0.15, drop: 'appleseed' },
+  /* 33 */ { name: 'Chest', solid: true, tool: 'axe', hard: 0.4, drop: 'chest' }
 ];
 
 function hash2(x, y, s) {
@@ -316,6 +328,91 @@ function pixel(id, x, y) {
       if (d > 2.8) return 0x6fd8f0;
       if (d > 1.8) return 0x2f4a5e;
       return 0xa8f0ff;
+    }
+
+    case T.CAMPFIRE: {
+      // Two logs crossed on the sand with a fire standing out of them.
+      if (y >= 12) {
+        if (Math.abs(x - y) < 2 || Math.abs(x + y - 23) < 2) {
+          return hash2(x, y, 231) < 0.4 ? 0x6f451f : 0x8a5a2b;
+        }
+        if (y === 13 && hash2(x, y, 232) < 0.6) return 0xd2502a;
+        return 0x4e3216;
+      }
+      const d = Math.abs(x - 7.5) * 1.5 + Math.abs(y - 8);
+      if (d < 1.3) return 0xfff3b8;
+      if (d < 2.2) return 0xffd15c;
+      if (d < 3.4) return 0xf29a2c;
+      if (d < 4.6 && y < 9) return 0xc4661a;
+      return null;
+    }
+
+    case T.POT: {
+      // A black pot sitting on three stones, with a handle over the top of it.
+      if (y >= 12) return hash2(x, y, 241) < 0.35 ? 0x6e767f : 0x8a929c;
+      if (y >= 5) {
+        const dx = Math.abs(x - 7.5);
+        if (dx > 5.5) return null;
+        if (y === 5) return 0x4a5058;
+        if (y === 6) return hash2(x, y, 242) < 0.4 ? 0x2f353c : 0x3d434b;
+        if (y === 11 && dx > 4.5) return 0xc4661a;
+        return hash2(x, y, 243) < 0.25 ? 0x252a30 : 0x32383f;
+      }
+      if (y === 4 && (x === 3 || x === 4 || x === 11 || x === 12)) return 0x4a5058;
+      if (y === 3 && (x === 4 || x === 11)) return 0x4a5058;
+      if (y === 2 && x > 4 && x < 11) return 0x4a5058;
+      return null;
+    }
+
+    case T.BUSH: {
+      // A low bush of dark leaves, hung with red berries.
+      if (y > 14) return null;
+      const dx = x - 7.5;
+      const dy = y - 9;
+      const d = Math.sqrt(dx * dx + dy * dy * 1.6) + hash2(x, y, 251) * 1.6;
+      if (d > 7.2) return null;
+      if (y > 12 && hash2(x, y, 253) < 0.5) return 0x2a4622;
+      if (d < 6.4 && hash2(x, y, 254) < 0.07) return 0xc22a3a;
+      if (d < 6.4 && hash2(x, y, 255) < 0.07) return 0xe0484e;
+      if (hash2(x, y, 252) < 0.06) return 0x2d6a2c;
+      return hash2(x, y, 256) < 0.4 ? 0x357a35 : 0x46923f;
+    }
+
+    case T.APPLE: {
+      // The same leaves as any other tree, with apples hanging in them.
+      if (hash2(x, y, 111) < 0.16) return null;
+      if (hash2(x, y, 261) < 0.06) return 0xc22a3a;
+      if (hash2(x, y, 262) < 0.04) return 0xe0484e;
+      const n = hash2(x, y, 102);
+      if (n < 0.26) return 0x2f8a2f;
+      if (n > 0.8) return 0x55c04f;
+      return 0x3fa63c;
+    }
+
+    case T.SAPLING: {
+      // A young tree: a stem standing out of the soil, with leaves on it.
+      if (y >= 13) return hash2(x, y, 271) < 0.4 ? 0x3a5a2a : 0x2a4622;
+      if (y === 6 && (x === 5 || x === 6 || x === 9 || x === 10)) return 0x4aa831;
+      if (y === 7 && (x === 4 || x === 11)) return 0x3f9a38;
+      if (y === 7 && (x === 7 || x === 8)) return 0x5fbf3f;
+      if (y === 8 && (x === 5 || x === 10)) return 0x4aa831;
+      if ((x === 7 || x === 8) && y >= 4) return x === 7 ? 0x8a6a34 : 0x6f5226;
+      return null;
+    }
+
+    case T.CHEST: {
+      // A banded wooden box: a lid, a latch, and iron down the corners.
+      if (y < 3 || y > 15) return null;
+      if (x < 1 || x > 14) return 0x5e3a1a;
+      if (y === 3) return 0xd0a06a;
+      if (y === 4) return 0xc99559;
+      if (y === 5) return 0x7a4d24;
+      if (x === 3 || x === 12) return y === 15 ? 0x9aa4b4 : 0x6b7480;
+      if (y === 15) return 0x9aa4b4;
+      if (y === 8 && (x === 7 || x === 8)) return 0xe2c070;
+      if (y === 9 && (x === 7 || x === 8)) return 0x9c6b38;
+      if (x === 7 || x === 8) return 0xa26b38;
+      return hash2(x, y, 281) < 0.2 ? 0xa26b38 : 0xb9834a;
     }
 
     default:

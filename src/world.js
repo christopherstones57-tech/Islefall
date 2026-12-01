@@ -80,7 +80,7 @@ function plantOre(tiles, cx, cy, r, tile) {
   }
 }
 
-function plantTree(tiles, x, ground, height, rng) {
+function plantTree(tiles, x, ground, height, rng, leaf) {
   for (let j = 1; j <= height; j += 1) {
     const y = ground - j;
     if (y < 1) break;
@@ -94,7 +94,7 @@ function plantTree(tiles, x, ground, height, rng) {
       const ty = crown + dy;
       if (tx < 0 || tx >= WORLD_W || ty < 1) continue;
       if (Math.abs(dx) + Math.abs(dy) * 1.4 > radius + 0.7) continue;
-      if (tiles[ty * WORLD_W + tx] === T.AIR) tiles[ty * WORLD_W + tx] = T.LEAVES;
+      if (tiles[ty * WORLD_W + tx] === T.AIR) tiles[ty * WORLD_W + tx] = leaf;
     }
   }
 }
@@ -463,8 +463,35 @@ export function generateWorld(seedText) {
     const foot = tiles[s * WORLD_W + x];
     if (foot !== T.GRASS && foot !== T.JGRASS) continue;
     const height = (b === BIOME.JUNGLE ? 7 : 5) + Math.floor(rng() * 5);
-    plantTree(tiles, x, s, height, rng);
+    // One tree in three of the forest carries apples in its leaves; the jungle
+    // is all canopy, and the apples never grow under it.
+    const apple = b === BIOME.FOREST && rng() < 0.34;
+    plantTree(tiles, x, s, height, rng, apple ? T.APPLE : T.LEAVES);
     nextTree = x + 5 + Math.floor(rng() * 6);
+  }
+
+  // ---- berry bushes --------------------------------------------------------
+  // Food that grows back: a bush stands a tile above the grass in the green
+  // places, out in the open, and it is picked rather than cut.
+  let nextBush = 0;
+  for (let x = 3; x < WORLD_W - 3; x += 1) {
+    if (x < nextBush) continue;
+    const b = biome[x];
+    if (b !== BIOME.FOREST && b !== BIOME.JUNGLE) continue;
+    const s = surface[x];
+    if (s < 24) continue;
+    let clear = true;
+    for (let k = 1; k <= 2; k += 1) {
+      if (tiles[(s - k) * WORLD_W + x] !== T.AIR) {
+        clear = false;
+        break;
+      }
+    }
+    if (!clear) continue;
+    const foot = tiles[s * WORLD_W + x];
+    if (foot !== T.GRASS && foot !== T.JGRASS) continue;
+    tiles[(s - 1) * WORLD_W + x] = T.BUSH;
+    nextBush = x + 4 + Math.floor(rng() * 7);
   }
 
   // ---- the wreck of the Merry Gull ---------------------------------------

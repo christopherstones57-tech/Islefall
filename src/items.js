@@ -183,6 +183,10 @@ export const ITEMS = {
   torch: { name: 'Torch', kind: 'block', tile: T.TORCH, reach: 5 },
   door: { name: 'Door', kind: 'block', tile: T.DOOR, reach: 5 },
   bedroll: { name: 'Bedroll', kind: 'block', tile: T.BEDROLL, reach: 5 },
+  campfire: { name: 'Campfire', kind: 'block', tile: T.CAMPFIRE, reach: 5 },
+  pot: { name: 'Cooking Pot', kind: 'block', tile: T.POT, reach: 5 },
+  appleseed: { name: 'Apple Seed', kind: 'block', tile: T.SAPLING, reach: 5 },
+  chest: { name: 'Chest', kind: 'block', tile: T.CHEST, reach: 5 },
 
   sword: { name: 'Sword', kind: 'weapon', weapon: 'sword' },
   bow: { name: 'Bow', kind: 'weapon', weapon: 'bow' },
@@ -197,13 +201,30 @@ export const ITEMS = {
   copper: { name: 'Copper', kind: 'mat', reach: 0 },
   iron: { name: 'Iron', kind: 'mat', reach: 0 },
   gold: { name: 'Gold', kind: 'mat', reach: 0 },
-  mythril: { name: 'Mythril', kind: 'mat', reach: 0 }
+  mythril: { name: 'Mythril', kind: 'mat', reach: 0 },
+
+  // What the island gives up to be eaten: berries off a bush, a chicken out of
+  // the grass, and what a fire makes of either. Anything with a cook on it is
+  // better cooked, and a cooking pot turns either into a stew.
+  berry: { name: 'Berries', kind: 'food', hunger: 6, cook: 'jam', reach: 4 },
+  apple: { name: 'Apple', kind: 'food', hunger: 8, cook: 'baked', reach: 4 },
+  chicken: { name: 'Raw Chicken', kind: 'food', hunger: 4, cook: 'roast', reach: 4 },
+  jam: { name: 'Berry Jam', kind: 'food', hunger: 16, reach: 4 },
+  baked: { name: 'Baked Apple', kind: 'food', hunger: 20, reach: 4 },
+  roast: { name: 'Roast Chicken', kind: 'food', hunger: 26, reach: 4 },
+  stew: { name: 'Island Stew', kind: 'food', hunger: 40, reach: 4 }
 };
+
+// Everything worth eating, best first: the order the food slot turns through
+// when it is tapped again.
+export const FOODS = ['stew', 'roast', 'baked', 'jam', 'apple', 'chicken', 'berry'];
 
 // The blocks that can be put down. One hotbar slot cycles through whichever of
 // them the survivor is carrying, so a satchel full of weapons never hides a
 // torch.
-export const PLACEABLES = ['wood', 'stone', 'dirt', 'table', 'torch', 'door', 'bedroll'];
+export const PLACEABLES = [
+  'wood', 'stone', 'dirt', 'table', 'torch', 'campfire', 'pot', 'appleseed', 'chest', 'door', 'bedroll'
+];
 
 // Only the shelves that have something on them are shown, save the bench,
 // which is always there to take an old tool further.
@@ -341,7 +362,10 @@ export const RECIPES = [
   itemRecipe('table', 'Crafting Table', 'block', { wood: 10 }, false, 'Place it to reach finer work'),
   itemRecipe('torch', 'Torch', 'block', { wood: 1 }, false, 'Holds a pool of light in the dark', 2),
   itemRecipe('door', 'Door', 'block', { wood: 6 }, false, 'Seals a wall, and opens when tapped'),
-  itemRecipe('bedroll', 'Bedroll', 'misc', { wood: 4, dirt: 2 }, false, 'Sleep on it to heal and wake there')
+  itemRecipe('chest', 'Chest', 'block', { wood: 10 }, false, 'Ten stacks, kept safe and carried with you'),
+  itemRecipe('bedroll', 'Bedroll', 'misc', { wood: 4, dirt: 2 }, false, 'Sleep on it to heal and wake there'),
+  itemRecipe('campfire', 'Campfire', 'misc', { wood: 8, stone: 6 }, false, 'Hold back the dark, and cook on it'),
+  itemRecipe('pot', 'Cooking Pot', 'misc', { stone: 6, iron: 4 }, true, 'Beside a fire, it stews anything')
 ];
 
 export function recipeById(id) {
@@ -573,6 +597,112 @@ export function itemIcon(id, tier) {
       px(2, 9, 12, 1, '#c05a44');
       px(2, 11, 12, 2, '#8a5d30');
       px(4, 6, 2, 7, '#b9a179');
+      break;
+
+    case 'campfire':
+      // Two logs crossed, with a fire standing out of them.
+      px(2, 11, 12, 3, '#8a5a2b');
+      px(2, 11, 12, 1, '#a4713a');
+      px(7, 3, 2, 2, '#fff3b8');
+      px(6, 5, 4, 4, '#ffd15c');
+      px(5, 8, 6, 4, '#f29a2c');
+      px(4, 13, 8, 1, '#4e3216');
+      break;
+
+    case 'pot':
+      // A black pot on its stones, with a handle over the top.
+      px(4, 3, 8, 1, '#4a5058');
+      px(3, 4, 1, 2, '#4a5058');
+      px(12, 4, 1, 2, '#4a5058');
+      px(3, 5, 10, 2, '#4a5058');
+      px(4, 7, 8, 6, '#32383f');
+      px(4, 7, 8, 1, '#565d66');
+      px(5, 13, 6, 1, '#8a929c');
+      break;
+
+    case 'berry':
+      // Two red berries with a leaf over them.
+      px(8, 3, 4, 2, '#3f8a3a');
+      px(4, 5, 4, 4, '#c22a3a');
+      px(5, 6, 2, 2, '#f07078');
+      px(8, 8, 4, 4, '#e0484e');
+      px(9, 9, 2, 2, '#f07078');
+      break;
+
+    case 'chicken':
+      // A plucked bird, pale and cold.
+      px(11, 3, 3, 3, '#e8b8a8');
+      px(3, 5, 9, 7, '#e8b8a8');
+      px(4, 6, 7, 4, '#f0cabb');
+      px(6, 12, 2, 2, '#d8a03a');
+      px(9, 12, 2, 2, '#d8a03a');
+      break;
+
+    case 'jam':
+      // A pot of berries with a lid over it.
+      px(6, 2, 4, 2, '#c9a24f');
+      px(3, 4, 10, 10, '#b03a4a');
+      px(3, 4, 10, 2, '#d85a6a');
+      px(4, 8, 8, 3, '#8a2434');
+      break;
+
+    case 'roast':
+      // A bird browned on both sides, with its legs up.
+      px(11, 4, 3, 3, '#b06a2c');
+      px(3, 6, 10, 5, '#b06a2c');
+      px(4, 7, 8, 3, '#d08a44');
+      px(4, 11, 2, 3, '#8a5d30');
+      px(11, 11, 2, 3, '#8a5d30');
+      break;
+
+    case 'stew':
+      // A bowl of stew with something good standing out of it.
+      px(2, 7, 12, 6, '#6e767f');
+      px(2, 7, 12, 1, '#8a929c');
+      px(3, 8, 10, 4, '#c4762a');
+      px(4, 9, 8, 2, '#e0a04a');
+      px(6, 4, 1, 3, '#8a5a2b');
+      px(9, 4, 1, 3, '#8a5a2b');
+      break;
+
+    case 'appleseed':
+      // Two seeds lying in a handful of the island's own soil.
+      px(3, 12, 10, 1, '#4a3722');
+      px(4, 8, 3, 2, '#8a5a2b');
+      px(9, 9, 3, 2, '#a4713a');
+      px(5, 7, 1, 1, '#c9a24f');
+      px(10, 8, 1, 1, '#c9a24f');
+      break;
+
+    case 'apple':
+      // A red apple with a stem and a leaf on top of it.
+      px(7, 2, 1, 2, '#6f451f');
+      px(8, 2, 3, 2, '#3f8a3a');
+      px(4, 4, 8, 8, '#c22a3a');
+      px(5, 5, 3, 3, '#e0484e');
+      px(9, 9, 2, 2, '#8a1c2a');
+      break;
+
+    case 'baked':
+      // The same apple turned brown over a fire, split down the middle.
+      px(7, 2, 1, 2, '#5e3a1a');
+      px(4, 4, 8, 8, '#a86a2c');
+      px(5, 5, 3, 3, '#c9884a');
+      px(7, 6, 1, 5, '#6f451f');
+      px(10, 9, 1, 2, '#6f451f');
+      break;
+
+    case 'chest':
+      // A small banded chest, with its latch facing out.
+      px(2, 5, 12, 3, '#c99559');
+      px(2, 5, 12, 1, '#e2b57a');
+      px(2, 8, 12, 2, '#6b7480');
+      px(2, 10, 12, 4, '#b9834a');
+      px(2, 10, 12, 1, '#c99559');
+      px(7, 8, 2, 3, '#e2c070');
+      px(2, 14, 12, 1, '#7a4d24');
+      px(3, 5, 1, 10, '#6b7480');
+      px(12, 5, 1, 10, '#6b7480');
       break;
 
     case 'copper':
