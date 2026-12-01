@@ -2413,7 +2413,29 @@ export class GameScene extends Phaser.Scene {
     } else {
       const n = gives.count || 1;
       this.mats[gives.id] = (this.mats[gives.id] || 0) + n;
-      this.toast('Made ' + recipe.name.toLowerCase() + (n > 1 ? ' x' + n : ''));
+      const made = ITEMS[gives.id];
+      // What is made goes into the slot that carries it, and the hand is put
+      // on that slot, so a door just crafted is a door in the toolbar, ready
+      // to be put down, and not a shelf to be turned over until it comes
+      // round. A tool and a blade are put in hand further up.
+      let slotId = null;
+      if (made && made.kind === 'block') {
+        this.buildId = gives.id;
+        slotId = 'build';
+      } else if (made && made.kind === 'food') {
+        this.foodId = gives.id;
+        slotId = 'food';
+      }
+      if (slotId) {
+        this.handSig = '';
+        this.rebuildHands();
+        const at = this.hand.indexOf(slotId);
+        if (at >= 0) this.slot = at;
+        this.toast('Made ' + recipe.name.toLowerCase() + ', ready to ' +
+          (slotId === 'food' ? 'eat' : 'place'));
+      } else {
+        this.toast('Made ' + recipe.name.toLowerCase() + (n > 1 ? ' x' + n : ''));
+      }
     }
     sfx('craft');
     haptic('craft');
