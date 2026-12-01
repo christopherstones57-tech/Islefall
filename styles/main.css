@@ -240,7 +240,8 @@ button:active {
   gap: 8px;
 }
 
-#game-link {
+#game-link,
+#gh-link {
   flex: 1 1 0%;
   min-width: 0;
   padding: 10px;
@@ -251,7 +252,14 @@ button:active {
   user-select: text;
 }
 
-#btn-copy {
+/* The two homes of the island are read as one list, so the second sits just
+   under the first. */
+.ghrow {
+  margin-top: 8px;
+}
+
+#btn-copy,
+#btn-gh-copy {
   flex: 0 0 auto;
   padding: 10px 12px;
   border-color: var(--wood);

@@ -7,15 +7,29 @@
 // A socket is tried first, because it is the live one. Where a host will not
 // pass a WebSocket through, the same room is kept over small HTTP requests and
 // the game plays the same.
+//
+// The rooms are not kept by the copy of the page that is being played. A copy
+// served as plain files — GitHub Pages — knocks at the island's own addresses
+// instead, so a room is one room whichever copy of the island the two friends
+// opened.
 
 // How long the socket is given to open, and the room to answer once it has.
 const SOCKET_WAIT = 6000;
 const ANSWER_WAIT = 9000;
 
+// Where the rooms are kept, in the one order every copy of the game uses: the
+// island's public address first, and the preview built from this repository
+// behind it until that address serves the island itself.
+const ROOM_SERVERS = [
+  'https://islefall-i08j.freemilk.app',
+  'https://islefall-i08j--preview.freemilk.app'
+];
+
 export class Link {
   constructor(handlers) {
     this.handlers = handlers || {};
     this.kind = '';
+    this.base = '';
     this.ws = null;
     this.pollTimer = 0;
     this.tiles = new Map();
@@ -37,10 +51,28 @@ export class Link {
     return this.begin({ t: 'join', code: code, pass: pass });
   }
 
+  // The doors are knocked on in turn, and the first one that answers keeps the
+  // room. A door that is not a server at all — a copy of the game served as
+  // plain files — is passed, and the next one is tried.
   async begin(message) {
+    const bases = this.bases();
+    for (let i = 0; i < bases.length; i += 1) {
+      try {
+        return await this.openAt(bases[i], message);
+      } catch (err) {
+        if (err && err.fatal) throw err;
+      }
+    }
+    throw new Error('No island server answered: online rooms need the island published with its server');
+  }
+
+  // One door: the socket if it takes one, and small HTTP requests if it will
+  // not pass a socket through.
+  async openAt(base, message) {
     let socketError = null;
     try {
-      const answer = await this.overSocket(message);
+      const answer = await this.overSocket(base, message);
+      this.base = base;
       this.kind = 'socket';
       return answer;
     } catch (err) {
@@ -48,7 +80,8 @@ export class Link {
       socketError = err;
     }
     try {
-      const answer = await this.overPolling(message);
+      const answer = await this.overPolling(base, message);
+      this.base = base;
       this.kind = 'poll';
       return answer;
     } catch (err) {
@@ -57,8 +90,15 @@ export class Link {
     }
   }
 
+  // Where a room can be. It is the island's own addresses rather than the
+  // address the page itself was opened from, so that a friend playing the
+  // GitHub copy and one playing the island's own copy are in the same room.
+  bases() {
+    return ROOM_SERVERS.slice(0);
+  }
+
   // The live way: one socket, and everything said over it as it is said.
-  overSocket(message) {
+  overSocket(base, message) {
     return new Promise((resolve, reject) => {
       let finished = false;
       let socket = null;
@@ -83,7 +123,7 @@ export class Link {
       };
 
       try {
-        socket = new WebSocket(this.socketAddress());
+        socket = new WebSocket(this.socketAddress(base));
       } catch (err) {
         reject(new Error('this page cannot open a socket to the island'));
         return;
@@ -145,9 +185,9 @@ export class Link {
 
   // The quiet way: the room answers when it is asked, and messages wait for
   // the next question rather than arriving on their own.
-  overPolling(message) {
+  overPolling(base, message) {
     const path = message.t === 'create' ? '/api/create' : '/api/join';
-    return this.post(path, message).then((msg) => {
+    return this.post(base + path, message).then((msg) => {
       if (!msg) {
         throw new Error('No island server answered: online play needs the game published with its server, not as plain files');
       }
@@ -158,6 +198,7 @@ export class Link {
       }
       if (msg.t !== 'joined') throw new Error('the island answered with something else');
       this.adopt(msg);
+      this.base = base;
       this.kind = 'poll';
       this.pollLoop();
       return this.roomInfo(msg);
@@ -167,7 +208,7 @@ export class Link {
   pollLoop() {
     if (this.closed || this.kind !== 'poll') return;
     this.pollTimer = 0;
-    this.get(this.roomUrl('/api/poll')).then((msg) => {
+    this.get(this.base + this.roomUrl('/api/poll')).then((msg) => {
       if (this.closed) return;
       if (!msg) {
         this.lost();
@@ -186,9 +227,8 @@ export class Link {
     });
   }
 
-  socketAddress() {
-    const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return scheme + '//' + location.host + '/ws';
+  socketAddress(base) {
+    return base.replace(/^http/, 'ws') + '/ws';
   }
 
   roomUrl(path) {
@@ -248,7 +288,7 @@ export class Link {
       if (ops) this.write({ t: 'tiles', ops: ops });
       return;
     }
-    this.post(this.roomUrl('/api/send'), { state: state, ops: ops }).catch(() => {
+    this.post(this.base + this.roomUrl('/api/send'), { state: state, ops: ops }).catch(() => {
       // A lost message is a lost step: the next one is a dozen a second away.
     });
   }

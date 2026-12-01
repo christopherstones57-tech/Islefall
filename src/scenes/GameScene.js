@@ -436,15 +436,14 @@ export class GameScene extends Phaser.Scene {
 
   // -------------------------------------------------------------- the link --
 
-  // The public link is taken from the field it sits in, so the island can be
-  // handed on to someone else. A page served over https may write to the
-  // clipboard; where it may not, the field itself is what gets copied.
-  copyLink() {
-    const field = this.el.gameLink;
+  // A link to the island is taken from the field it sits in, so either copy of
+  // it can be handed on to someone else. A page served over https may write to
+  // the clipboard; where it may not, the field itself is what gets copied.
+  copyLink(field, button) {
     const taken = () => {
-      this.el.btnCopy.textContent = 'Copied';
+      button.textContent = 'Copied';
       this.time.delayedCall(1400, () => {
-        this.el.btnCopy.textContent = 'Copy';
+        button.textContent = 'Copy';
       });
     };
 
@@ -481,6 +480,8 @@ export class GameScene extends Phaser.Scene {
       seed: byId('seed'),
       gameLink: byId('game-link'),
       btnCopy: byId('btn-copy'),
+      ghLink: byId('gh-link'),
+      btnGhCopy: byId('btn-gh-copy'),
       netPass: byId('net-pass'),
       netCode: byId('net-code'),
       netStatus: byId('net-status'),
@@ -542,7 +543,12 @@ export class GameScene extends Phaser.Scene {
     this.el.btnChestClose.addEventListener('click', () => this.closeChest());
     this.el.btnPinOff.addEventListener('click', () => this.setPinned(null));
     this.el.btnSound.addEventListener('click', () => this.toggleSound());
-    this.el.btnCopy.addEventListener('click', () => this.copyLink());
+    this.el.btnCopy.addEventListener('click', () => {
+      this.copyLink(this.el.gameLink, this.el.btnCopy);
+    });
+    this.el.btnGhCopy.addEventListener('click', () => {
+      this.copyLink(this.el.ghLink, this.el.btnGhCopy);
+    });
     this.el.btnHost.addEventListener('click', () => this.hostGame());
     this.el.btnJoin.addEventListener('click', () => this.joinGame());
     this.el.roombox.addEventListener('click', () => this.copyRoom());

@@ -34,6 +34,16 @@ const MAX_TILE_OPS = 512;
 // as each other: no I, no O, no 0, no 1.
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+// The rooms are knocked at from every copy of the game, and one of those copies
+// is served from another address — GitHub Pages — so the doors say that any page
+// may ask them for a room.
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Max-Age': '86400'
+};
+
 // ------------------------------------------------------------------ static --
 
 const TYPES = {
@@ -382,7 +392,8 @@ async function answerApi(req, res, url) {
   const reply = (status, body) => {
     res.writeHead(status, {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*'
     });
     res.end(JSON.stringify(body));
   };
@@ -476,9 +487,17 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname.startsWith('/api/')) {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, CORS);
+      res.end();
+      return;
+    }
     answerApi(req, res, url).catch(() => {
       if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.writeHead(500, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Access-Control-Allow-Origin': '*'
+        });
         res.end(JSON.stringify({ t: 'error', msg: 'the island had a problem' }));
         return;
       }
