@@ -669,6 +669,41 @@ export class GameScene extends Phaser.Scene {
   }
 
   bindInput() {
+    // ---- the keys that are typed into a field ----
+    // The island watches w, a, s, d, space, the digits, c, e and g, and Phaser
+    // keeps the browser from writing any key it watches. A field on the start
+    // screen is typed with exactly those, so without this a seed with a w in it
+    // comes out missing letters and a room's code cannot be written at all.
+    // While a field has the focus the key is stopped before the game hears it,
+    // which lets the browser write it as it always would: nothing is cancelled,
+    // only kept from here.
+    window.addEventListener('keydown', (event) => {
+      const el = event.target;
+      if (!el || !el.tagName) return;
+      if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return;
+      event.stopPropagation();
+    }, true);
+
+    // A field taking the focus also lets go of every control, so a direction
+    // held when the finger went to the seed does not walk on by itself.
+    const fields = document.querySelectorAll('input, textarea');
+    for (let i = 0; i < fields.length; i += 1) {
+      const field = fields[i];
+      field.addEventListener('focus', () => {
+        this.typing(true);
+        // On a phone the keyboard covers the lower half of the picture, so the
+        // field is brought back into the middle of what is left of it.
+        window.setTimeout(() => {
+          try {
+            field.scrollIntoView({ block: 'center' });
+          } catch (err) {
+            // An older browser that cannot do it leaves the field where it is.
+          }
+        }, 250);
+      });
+      field.addEventListener('blur', () => this.typing(false));
+    }
+
     this.cursors = this.input.keyboard.createCursorKeys();
     this.keys = this.input.keyboard.addKeys(
       'W,A,S,D,SPACE,C,E,SHIFT,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO'
@@ -748,6 +783,23 @@ export class GameScene extends Phaser.Scene {
       letGo(this.cursors.right);
       letGo(this.cursors.up);
       letGo(this.cursors.down);
+    }
+  }
+
+  // A field that is being typed in is the field's, not the island's: the keys
+  // the game watches are taken off the browser's back for as long as it has the
+  // focus, and put back when it has not.
+  typing(on) {
+    const keyboard = this.input ? this.input.keyboard : null;
+    if (on) {
+      this.releaseControls();
+      if (keyboard && typeof keyboard.disableGlobalCapture === 'function') {
+        keyboard.disableGlobalCapture();
+      }
+      return;
+    }
+    if (keyboard && typeof keyboard.enableGlobalCapture === 'function') {
+      keyboard.enableGlobalCapture();
     }
   }
 

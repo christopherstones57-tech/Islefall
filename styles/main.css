@@ -140,6 +140,11 @@ input[type="password"] {
   font: inherit;
   font-size: 16px;
   letter-spacing: 2px;
+  /* The one place on the page that is typed into: the page keeps its hands off
+     it, so the caret goes where it is tapped and the keyboard comes up. */
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: auto;
 }
 
 input[type="text"]:focus,
