@@ -1,0 +1,109 @@
+# Every push to main hands the browser's half of the island to itch.io, so the
+# page there is never a copy somebody downloaded, unzipped and uploaded by hand.
+#
+# butler is itch.io's own uploader. It is fetched from broth — the address itch.io
+# keeps for CI, which never expires, unlike the download links on its page — and
+# signed in with a key from the repository's secrets. It pushes a folder with
+# index.html at its top and every path in the game relative, which is exactly what
+# an HTML5 upload there is.
+#
+# What goes up is the same half the Game Jolt zip holds: the page, the manifest,
+# the styles, the source, the vendor files and the picture. The server, the
+# Dockerfile, the Render blueprint and the notes stay out of it. A copy served as
+# plain pages keeps no rooms of its own: src/net.js asks the island's own address
+# for one, and the island's server lets any page knock, so a friend on itch.io is
+# in the same room as a friend on any other link.
+#
+# The things butler cannot do are done once by hand, and itch.md walks through
+# them: the page on itch.io has to exist, with its kind set to HTML, the upload
+# has to be marked as played in the browser, and the page's cover — the picture
+# the island is found by across the site — has to be given to it, since no upload
+# or API sets a page's pictures. The run beside this one cuts that cover out of
+# the icon into itch/, at the 630 by 500 itch shows a game in.
+name: itch.io
+
+on:
+  push:
+    branches: [main]
+    # A push that touches only the pictures or the zip the other workflow leaves
+    # behind is not new game files: what would be pushed is the build already
+    # there.
+    paths-ignore:
+      - 'gamejolt/**'
+      - 'itch/**'
+      - 'download/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      # Made on itch.io at https://itch.io/user/settings/api-keys — the key whose
+      # source says "wharf" — and kept as the repository secret BUTLER_API_KEY.
+      BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+      # Where the game lives there, as user/game: the two halves of
+      # https://stonky73.itch.io/islefall, all lower case. It is written out
+      # here, so nothing has to be set on GitHub for it; a repository variable
+      # named ITCH_TARGET overrides it if the address ever changes.
+      ITCH_TARGET: ${{ vars.ITCH_TARGET || 'stonky73/islefall' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # butler pushes a folder, so the half of the island a browser is served is
+      # copied out as one, rather than packed into a zip it would only unpack
+      # again.
+      - name: Pack the copy a browser plays
+        run: |
+          set -euo pipefail
+          rm -rf html5
+          mkdir -p html5
+          cp -R index.html manifest.json styles src vendor assets html5/
+
+      # Nothing is pushed without the key, and without this the run would fail
+      # further down with butler's own message about signing in rather than about
+      # what to set and where.
+      - name: Check the key is there
+        if: env.BUTLER_API_KEY == ''
+        run: |
+          set -euo pipefail
+          {
+            echo "### itch.io was not given the build"
+            echo
+            echo "The secret BUTLER_API_KEY is not set. Make a key at https://itch.io/user/settings/api-keys — the one whose source says wharf — and add it under Settings, Secrets and variables, Actions, Secrets."
+            echo
+            echo "itch.md has the whole of it, start to finish."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::itch.io is not set up yet: itch.md and this run's summary say what is missing."
+          exit 1
+
+      # The stable build from broth, which is the address itch.io asks CI to use:
+      # a fixed one, rather than a download link that expires.
+      - name: Install butler
+        run: |
+          set -euo pipefail
+          curl -fsSL -o butler.zip \
+            https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q butler.zip -d butler
+          chmod +x butler/butler
+          ./butler/butler version
+
+      # The channel is named html5 rather than anything with win, linux or mac in
+      # it: those words tag an upload as a downloadable build of that platform,
+      # and this one is played in the browser. A push to the same channel again
+      # replaces the build that is up, so the page keeps its one upload.
+      #
+      # The version is the game's own, with the run's number after it: itch.io
+      # keeps its own counter as well, but this one says which push it was.
+      - name: Push the build
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./game.json').version")-${GITHUB_RUN_NUMBER}"
+          ./butler/butler push html5 "${ITCH_TARGET}:html5" --userversion "$version"
+          {
+            echo "### Pushed to itch.io"
+            echo
+            echo "${ITCH_TARGET}:html5, version ${version}."
+          } >> "$GITHUB_STEP_SUMMARY"

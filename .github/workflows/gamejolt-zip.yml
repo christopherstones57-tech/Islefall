@@ -3,16 +3,14 @@
 # left on the run for taking: index.html at the top of the archive, with the
 # styles, the source, the vendor files and the picture.
 #
-# The same archive is what itch.io takes: an index.html at the top of a ZIP is all
-# its HTML5 uploader asks for, and every path in the game is relative, so the one
-# file is handed to both pages rather than packed twice.
+# itch.io is given the folder itself rather than this zip, by butler, in the
+# workflow beside this one (itch-upload.yml); itch.md says how it is set up.
 #
 # A release asset is a link GitHub redirects elsewhere, and a phone answers that
 # redirect with a browser chooser instead of a download. So the same zip is put
 # back into the repository as download/, which GitHub Pages serves from its own
 # address as one plain file: download/islefall-gamejolt.zip saves straight to
-# Files when it is tapped. The page beside it, download/index.html, is the button
-# that hands it over.
+# Files when it is tapped.
 #
 # The server, the Dockerfile, the Render blueprint and the notes stay out of it. A
 # copy hosted there plays the island as plain pages, exactly as the GitHub Pages
@@ -22,7 +20,10 @@
 #
 # The same run cuts the pictures a game page asks for out of the icon — a
 # thumbnail of exactly 16:9 and a header four times as wide as it is tall — and
-# puts them in gamejolt/, which the GitHub Pages copy serves as well.
+# puts them in gamejolt/, which the GitHub Pages copy serves as well. It cuts
+# itch.io's cover there too, in itch/, at the 630 by 500 itch's page shows a game
+# in: itch has no API for a page's pictures, so that one is handed to the page by
+# hand, and a phone can tap it and save it.
 name: Game Jolt zip
 
 on:
@@ -33,6 +34,7 @@ on:
     # to build.
     paths-ignore:
       - 'gamejolt/**'
+      - 'itch/**'
       - 'download/**'
   workflow_dispatch:
 
@@ -84,9 +86,8 @@ jobs:
             at the top of the archive, with the styles, the source, the vendor files
             and the picture. Nothing has to be unpacked and repacked first.
 
-            itch.io's HTML5 uploader takes this same file: an index.html at the top
-            of a ZIP, every path in the game relative, and about twenty files of a
-            couple of megabytes, well inside what a ZIP there may hold.
+            itch.io is handed the folder itself rather than this zip: butler is
+            given it by the workflow beside this one, and itch.md says how.
 
             The server, the Dockerfile and the notes stay out of it. A copy put up
             this way plays the island as plain pages, exactly as the GitHub Pages
@@ -96,9 +97,9 @@ jobs:
           files: islefall-gamejolt.zip
           overwrite_files: true
 
-      # The icon is square and the thumbnail has to be 16:9, so the whole island
-      # is put in the middle of its own background colour rather than cropped:
-      # nothing of the ship, the cave or the survivor is cut off.
+      # The icon is square and the pictures a game page asks for are not, so the
+      # whole island is put in the middle of its own background colour rather than
+      # cropped: nothing of the ship, the cave or the survivor is cut off.
       - name: Cut the pictures a game page asks for
         run: |
           set -euo pipefail
@@ -111,7 +112,7 @@ jobs:
           else
             art=convert
           fi
-          mkdir -p gamejolt
+          mkdir -p gamejolt itch
           background=$("$art" assets/icon.png -format '%[pixel:p{2,2}]' info:)
           "$art" -background "$background" assets/icon.png \
             -resize 1000x1000 -gravity center -extent 1920x1080 \
@@ -120,30 +121,40 @@ jobs:
             -resize 600x600 -gravity center -extent 2560x640 \
             -strip -define png:exclude-chunk=date,time gamejolt/header.png
 
+          # itch.io's page shows a game's cover in a box 630 by 500 — the picture
+          # it is found by everywhere on the site — so the island is put in the
+          # middle of its own blue at exactly that size. Nothing crops it after
+          # this: it is the file handed to the page as its cover.
+          "$art" -background "$background" assets/icon.png \
+            -resize 500x500 -gravity center -extent 630x500 \
+            -strip -define png:exclude-chunk=date,time itch/cover.png
+
       - name: Leave the pictures on the run too
         uses: actions/upload-artifact@v4
         with:
-          name: islefall-gamejolt-pictures
-          path: gamejolt
+          name: islefall-store-pictures
+          path: |
+            gamejolt
+            itch
           if-no-files-found: error
 
-      # GitHub Pages serves download/ as it serves the game, so the page beside the
-      # zip is the button a phone taps and the zip is one plain file behind it —
-      # no redirect for the browser to answer with a chooser.
-      - name: Put the zip beside the page that hands it over
+      # GitHub Pages serves download/ as it serves the game, so the zip is there as
+      # one plain file — no redirect for the browser to answer with a chooser.
+      - name: Put the zip where Pages serves it
         run: |
           set -euo pipefail
           mkdir -p download
           cp islefall-gamejolt.zip download/islefall-gamejolt.zip
 
       # They are kept here so they can be opened, saved to a phone and handed to
-      # the store page without downloading and unpacking anything.
+      # the store page without downloading and unpacking anything — itch's cover
+      # among them, since itch offers no way to set a page's picture from a run.
       - name: Keep the pictures and the zip in the repository
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f -- gamejolt download
+          git add -f -- gamejolt itch download
           if git diff --cached --quiet; then
             echo "The pictures and the zip are already in the repository."
             exit 0
