@@ -3,4 +3,4 @@
 # game's own files: it is built from them, never edited here, and FreeMilk's
 # preview publishes plain pages only and refuses a zip. So it is ignored on this
 # device and the workflow adds it back to main with git add -f.
-#download/*.zip
+download/*.zip
