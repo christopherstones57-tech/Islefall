@@ -55,34 +55,36 @@
   </div>
 
   <div id="hud" class="hidden">
-    <div id="topbar">
-      <div id="bars">
-        <div id="healthbar"><div id="health-fill"></div></div>
-        <div id="hungerbar"><div id="hunger-fill"></div></div>
-        <div id="oxygenbar" class="hidden"><div id="oxygen-fill"></div></div>
-        <div id="flybar" class="hidden"><div id="fly-fill"></div></div>
+    <div id="hudtop">
+      <div id="topbar">
+        <div id="bars">
+          <div id="healthbar"><div id="health-fill"></div></div>
+          <div id="hungerbar"><div id="hunger-fill"></div></div>
+          <div id="oxygenbar" class="hidden"><div id="oxygen-fill"></div></div>
+          <div id="flybar" class="hidden"><div id="fly-fill"></div></div>
+        </div>
+        <div id="hudrow">
+          <div id="woodbox"><span id="wood-count">0</span> wood</div>
+          <div id="guardbox"><span id="def-count">0</span> def</div>
+          <span id="mode-tag">Adventure</span>
+          <button id="btn-craft">Craft</button>
+          <button id="btn-gear">Kit</button>
+          <button id="btn-sound">Sound</button>
+        </div>
       </div>
-      <div id="hudrow">
-        <div id="woodbox"><span id="wood-count">0</span> wood</div>
-        <div id="guardbox"><span id="def-count">0</span> def</div>
-        <span id="mode-tag">Adventure</span>
-        <button id="btn-craft">Craft</button>
-        <button id="btn-gear">Kit</button>
-        <button id="btn-sound">Sound</button>
+      <div id="bossbar" class="hidden">
+        <div id="boss-name">Something wakes</div>
+        <div id="boss-track"><div id="boss-fill"></div></div>
       </div>
-    </div>
-    <div id="bossbar" class="hidden">
-      <div id="boss-name">Something wakes</div>
-      <div id="boss-track"><div id="boss-fill"></div></div>
+      <div id="pin" class="hidden">
+        <div class="pinhead">
+          <span id="pin-name"></span>
+          <button id="pin-off" aria-label="Stop tracking this recipe">&#10005;</button>
+        </div>
+        <div id="pin-need"></div>
+      </div>
     </div>
     <div id="hotbar"></div>
-    <div id="pin" class="hidden">
-      <div class="pinhead">
-        <span id="pin-name"></span>
-        <button id="pin-off" aria-label="Stop tracking this recipe">&#10005;</button>
-      </div>
-      <div id="pin-need"></div>
-    </div>
   </div>
 
   <div id="craft" class="screen hidden">

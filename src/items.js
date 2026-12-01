@@ -361,7 +361,7 @@ export const RECIPES = [
   // -- things to build with --
   itemRecipe('table', 'Crafting Table', 'block', { wood: 10 }, false, 'Place it to reach finer work'),
   itemRecipe('torch', 'Torch', 'block', { wood: 1 }, false, 'Holds a pool of light in the dark', 2),
-  itemRecipe('door', 'Door', 'block', { wood: 6 }, false, 'Seals a wall, and opens when tapped'),
+  itemRecipe('door', 'Door', 'block', { wood: 6 }, false, 'Walk through it; it shuts behind you, and the dark cannot'),
   itemRecipe('chest', 'Chest', 'block', { wood: 10 }, false, 'Ten stacks, kept safe and carried with you'),
   itemRecipe('bedroll', 'Bedroll', 'misc', { wood: 4, dirt: 2 }, false, 'Sleep on it to heal and wake there'),
   itemRecipe('campfire', 'Campfire', 'misc', { wood: 8, stone: 6 }, false, 'Hold back the dark, and cook on it'),

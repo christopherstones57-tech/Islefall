@@ -49,6 +49,11 @@ const JUMP = 372;
 // way out and a cliff is still a cliff.
 const WATER_LEAP = 372;
 
+// How long a door stands open after the survivor has walked out of it. Long
+// enough to be through it and off the sill, short enough that a house is a
+// house again behind them.
+const DOOR_SHUT = 0.45;
+
 // 17 steps of shade, from almost black to full daylight. Underground tiles are
 // tinted by how close they are to the survivor, which is the only light here.
 const SHADE_TINTS = [];
@@ -97,7 +102,7 @@ const MOB_DEFS = {
     h: 12,
     hp: 22,
     dmg: 6,
-    speed: 46,
+    speed: 23,
     hop: 250,
     drops: { dirt: 1, stone: 1 }
   },
@@ -107,7 +112,7 @@ const MOB_DEFS = {
     h: 10,
     hp: 12,
     dmg: 5,
-    speed: 76,
+    speed: 38,
     drops: { copper: 1 }
   },
   worm: {
@@ -116,7 +121,7 @@ const MOB_DEFS = {
     h: 10,
     hp: 32,
     dmg: 9,
-    speed: 34,
+    speed: 17,
     drops: { stone: 2, iron: 1 }
   },
   skeleton: {
@@ -125,7 +130,7 @@ const MOB_DEFS = {
     h: 22,
     hp: 38,
     dmg: 8,
-    speed: 40,
+    speed: 20,
     drops: { iron: 1, arrow: 2 }
   },
 
@@ -151,7 +156,7 @@ const MOB_DEFS = {
     h: 26,
     hp: 420,
     dmg: 15,
-    speed: 30,
+    speed: 15,
     cool: 2.6,
     phase2: 1.7,
     pattern: 'slam',
@@ -164,7 +169,7 @@ const MOB_DEFS = {
     h: 26,
     hp: 380,
     dmg: 13,
-    speed: 34,
+    speed: 17,
     cool: 2.2,
     phase2: 1.6,
     pattern: 'fan',
@@ -177,7 +182,7 @@ const MOB_DEFS = {
     h: 28,
     hp: 460,
     dmg: 17,
-    speed: 30,
+    speed: 15,
     cool: 2.9,
     phase2: 1.7,
     pattern: 'charge',
@@ -339,6 +344,9 @@ export class GameScene extends Phaser.Scene {
     this.spawnPoint = null;
     this.resting = false;
     this.doorCool = 0;
+    // Every doorway the survivor has walked through, with the moment its leaf
+    // comes down again.
+    this.doorHeld = [];
     this.leapDone = false;
     // Hunger, the clock that empties it, the bushes the island grows back
     // after they have been picked, and the chicken that comes and goes by
@@ -443,6 +451,7 @@ export class GameScene extends Phaser.Scene {
       intro: byId('intro'),
       death: byId('death'),
       hud: byId('hud'),
+      hudtop: byId('hudtop'),
       craft: byId('craft'),
       seed: byId('seed'),
       gameLink: byId('game-link'),
@@ -728,6 +737,7 @@ export class GameScene extends Phaser.Scene {
     this.el.intro.classList.add('hidden');
     this.world = generateWorld(this.seed);
     this.torches = [];
+    this.doorHeld = [];
     this.spawnPoint = null;
     this.pinned = null;
     this.pinSig = '';
@@ -1116,6 +1126,13 @@ export class GameScene extends Phaser.Scene {
     for (let ty = y1; ty <= y2; ty += 1) {
       for (let tx = x1; tx <= x2; tx += 1) {
         if (!this.solidTile(tx, ty)) continue;
+        // A door is the one wall that gives way to the survivor: the leaf
+        // swings round as they walk into it, and they carry on through.
+        if (this.tileAt(tx, ty) === T.DOOR) {
+          this.setDoor(tx, ty, T.DOOR_OPEN);
+          this.holdDoor(tx, ty);
+          continue;
+        }
         if (p.vx > 0) p.x = tx * TILE - p.w - 0.01;
         else if (p.vx < 0) p.x = (tx + 1) * TILE + 0.01;
         p.vx = 0;
@@ -1850,12 +1867,68 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  // A door answers the hand as well as the walk: a tap holds it open from
+  // wherever it is reached, and walking into it is the other way through.
   toggleDoor(tx, ty, id) {
     if (this.doorCool > 0) return;
+    // Never shut on the body in it: a doorway a survivor is standing in is the
+    // one place a door cannot close.
+    if (id === T.DOOR_OPEN && this.inDoorway(tx, ty)) return;
     this.doorCool = 0.3;
-    this.world.tiles[ty * this.world.width + tx] = id === T.DOOR ? T.DOOR_OPEN : T.DOOR;
-    sfx('door');
+    this.setDoor(tx, ty, id === T.DOOR ? T.DOOR_OPEN : T.DOOR);
     haptic('tick');
+  }
+
+  // The doors the survivor has walked through, each standing open until they
+  // are out of the doorway and its moment has passed. A door they tapped open
+  // and never walked through is left as they left it.
+  updateDoors(dt) {
+    const held = this.doorHeld;
+    for (let i = held.length - 1; i >= 0; i -= 1) {
+      const d = held[i];
+      // A door broken away is no doorway at all.
+      if (this.tileAt(d.x, d.y) !== T.DOOR_OPEN) {
+        held.splice(i, 1);
+        continue;
+      }
+      // A leaf never comes down on the one walking through it, however long
+      // they stand in the doorway.
+      if (this.inDoorway(d.x, d.y)) {
+        d.t = DOOR_SHUT;
+        continue;
+      }
+      d.t -= dt;
+      if (d.t > 0) continue;
+      held.splice(i, 1);
+      this.setDoor(d.x, d.y, T.DOOR);
+    }
+  }
+
+  // True while the survivor's body is in the doorway of a tile.
+  inDoorway(tx, ty) {
+    const p = this.p;
+    const bx = tx * TILE;
+    const by = ty * TILE;
+    return p.x < bx + TILE && p.x + p.w > bx && p.y < by + TILE && p.y + p.h > by;
+  }
+
+  // A door the survivor has started to walk through, put on the clock that
+  // shuts it again behind them.
+  holdDoor(tx, ty) {
+    const held = this.doorHeld;
+    for (let i = 0; i < held.length; i += 1) {
+      if (held[i].x === tx && held[i].y === ty) {
+        held[i].t = DOOR_SHUT;
+        return;
+      }
+    }
+    held.push({ x: tx, y: ty, t: DOOR_SHUT });
+  }
+
+  // The leaf itself in the world, and the sound of it on its hinges.
+  setDoor(tx, ty, id) {
+    this.world.tiles[ty * this.world.width + tx] = id;
+    sfx('door');
   }
 
   onBedroll(tx, ty) {
@@ -3030,6 +3103,13 @@ export class GameScene extends Phaser.Scene {
 
   toast(message) {
     this.el.toast.textContent = message;
+    // The word goes under the boxes the HUD keeps at the top of the picture, so
+    // it covers neither the bars nor a button however many rows they have taken
+    // on this screen. It is read, not tapped, so it stays out of the way.
+    if (!this.el.hud.classList.contains('hidden')) {
+      const top = this.el.hudtop.getBoundingClientRect().bottom + 8;
+      this.el.toast.style.top = Math.round(top) + 'px';
+    }
     this.el.toast.classList.remove('hidden');
     if (this.toastTimer) window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
@@ -3299,10 +3379,10 @@ export class GameScene extends Phaser.Scene {
     if (m.kind === 'bat') {
       const flat = Math.sqrt(dx * dx + dy * dy) || 1;
       const drift = chase ? def.speed : def.speed * 0.3;
-      m.vx = chase ? (dx / flat) * drift + Math.sin(m.timer * 5 + m.seed) * 22 : 0;
+      m.vx = chase ? (dx / flat) * drift + Math.sin(m.timer * 5 + m.seed) * 11 : 0;
       m.vy = chase
-        ? (dy / flat) * drift + Math.cos(m.timer * 4.4 + m.seed) * 26
-        : Math.sin(m.timer * 1.6 + m.seed) * 20;
+        ? (dy / flat) * drift + Math.cos(m.timer * 4.4 + m.seed) * 13
+        : Math.sin(m.timer * 1.6 + m.seed) * 10;
       this.stepAir(m, dt);
       return;
     }
@@ -3602,6 +3682,9 @@ export class GameScene extends Phaser.Scene {
     if (!this.solidBox(m.x, ny, m.w, m.h)) m.y = ny;
   }
 
+  // A body walking the tiles. The door that lets the survivor through is shut
+  // to what comes out of the dark: nothing here has hands for a latch, and a
+  // house is kept by its door whatever the leaf is doing.
   solidBox(x, y, w, h) {
     const x1 = Math.floor(x / TILE);
     const x2 = Math.floor((x + w - 0.001) / TILE);
@@ -3610,6 +3693,7 @@ export class GameScene extends Phaser.Scene {
     for (let ty = y1; ty <= y2; ty += 1) {
       for (let tx = x1; tx <= x2; tx += 1) {
         if (this.solidTile(tx, ty)) return true;
+        if (this.tileAt(tx, ty) === T.DOOR_OPEN) return true;
       }
     }
     return false;
@@ -4630,6 +4714,7 @@ export class GameScene extends Phaser.Scene {
     else if (this.mining.p > 0) this.mining.p = Math.max(0, this.mining.p - this.dt * 2);
 
     this.movePlayer(this.dt);
+    this.updateDoors(this.dt);
     this.updateSound();
     this.updateSky();
     this.updateMobs(this.dt);
