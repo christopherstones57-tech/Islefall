@@ -26,6 +26,37 @@ export const ROOM_SERVERS = [
   'https://islefall-i08j--preview.freemilk.app'
 ];
 
+// The last place a room can be is the server that served this page: on Render
+// the same server hands out the game's files, so a copy put there still keeps
+// rooms if the island's own addresses are not answering. A copy kept as plain
+// files — GitHub Pages — has nothing behind it, so its own address is asked once
+// when the page loads and is dropped when no server answers there. The two
+// addresses above are always asked first, so a friend on either copy of the game
+// is still in the same room.
+let ownServer = '';
+
+function askOwnServer() {
+  let origin = '';
+  try {
+    origin = window.location.origin;
+  } catch (err) {
+    return;
+  }
+  if (!/^https?:\/\//.test(origin)) return;
+  if (ROOM_SERVERS.indexOf(origin) !== -1) return;
+  fetch(origin + '/api/seen', { cache: 'no-store' }).then((res) => {
+    if (!res.ok) return null;
+    return res.json();
+  }).then((data) => {
+    if (!data || typeof data.users !== 'number' || typeof data.views !== 'number') return;
+    ownServer = origin;
+  }).catch(() => {
+    // Nothing is behind this page: it is one of the plain copies.
+  });
+}
+
+askOwnServer();
+
 export class Link {
   constructor(handlers) {
     this.handlers = handlers || {};
@@ -93,9 +124,12 @@ export class Link {
 
   // Where a room can be. It is the island's own addresses rather than the
   // address the page itself was opened from, so that a friend playing the
-  // GitHub copy and one playing the island's own copy are in the same room.
+  // GitHub copy and one playing the island's own copy are in the same room; the
+  // server this page was served by is asked only once neither of them answers.
   bases() {
-    return ROOM_SERVERS.slice(0);
+    const bases = ROOM_SERVERS.slice(0);
+    if (ownServer && bases.indexOf(ownServer) === -1) bases.push(ownServer);
+    return bases;
   }
 
   // The live way: one socket, and everything said over it as it is said.
