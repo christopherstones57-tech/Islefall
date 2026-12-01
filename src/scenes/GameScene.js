@@ -38,9 +38,23 @@ import {
   setSound,
   soundEnabled
 } from '../audio.js';
+import { Link } from '../net.js';
 
 const PLAYER_W = 11;
 const PLAYER_H = 22;
+
+// The coats of the friends who are in the room, picked by the number the server
+// gave them so that two survivors are told apart at a glance.
+const PEER_COATS = [
+  [0x7a5bb5, 0x5e428f],
+  [0x2f8a6a, 0x21684e],
+  [0xb5763a, 0x8a5a2a],
+  [0x8a3a5a, 0x6a2a44],
+  [0x3a6ea8, 0x2b5380],
+  [0xa89a3a, 0x82762a],
+  [0x9a4a8a, 0x76366a],
+  [0x4a8a4a, 0x366a36]
+];
 const WALK = 108;
 const GRAVITY = 1250;
 const MAX_FALL = 620;
@@ -380,6 +394,17 @@ export class GameScene extends Phaser.Scene {
     this.gfx = null;
     this.slotEls = null;
     this.world = null;
+    // ---- the online game ----
+    // The wire to the island's server, the room this survivor is in, and the
+    // friends already in it. All of it is empty on an island played alone.
+    this.link = null;
+    this.roomCode = '';
+    this.roomPass = '';
+    this.peers = new Map();
+    this.pendingTiles = null;
+    this.netSpawn = null;
+    this.netClock = 0;
+    this.netTimer = 0;
     this.p = {
       x: 0,
       y: 0,
@@ -456,6 +481,14 @@ export class GameScene extends Phaser.Scene {
       seed: byId('seed'),
       gameLink: byId('game-link'),
       btnCopy: byId('btn-copy'),
+      netPass: byId('net-pass'),
+      netCode: byId('net-code'),
+      netStatus: byId('net-status'),
+      btnHost: byId('btn-host'),
+      btnJoin: byId('btn-join'),
+      roombox: byId('roombox'),
+      roomCode: byId('room-code'),
+      introRoom: byId('intro-room'),
       introSeed: byId('intro-seed'),
       introMode: byId('intro-mode'),
       btnAdventure: byId('btn-adventure'),
@@ -510,6 +543,9 @@ export class GameScene extends Phaser.Scene {
     this.el.btnPinOff.addEventListener('click', () => this.setPinned(null));
     this.el.btnSound.addEventListener('click', () => this.toggleSound());
     this.el.btnCopy.addEventListener('click', () => this.copyLink());
+    this.el.btnHost.addEventListener('click', () => this.hostGame());
+    this.el.btnJoin.addEventListener('click', () => this.joinGame());
+    this.el.roombox.addEventListener('click', () => this.copyRoom());
 
     // A browser makes no sound until something has been touched, so the first
     // finger or key that lands on the page is what starts the island off.
@@ -667,7 +703,10 @@ export class GameScene extends Phaser.Scene {
     // call, another tab. The release that would have let go of a direction
     // never arrives, so without this the survivor walks on by themselves.
     window.addEventListener('blur', () => this.releaseControls());
-    window.addEventListener('pagehide', () => this.releaseControls());
+    window.addEventListener('pagehide', () => {
+      this.releaseControls();
+      this.closeRoom();
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.releaseControls();
     });
@@ -733,9 +772,234 @@ export class GameScene extends Phaser.Scene {
     this.el.intro.classList.remove('hidden');
   }
 
+  // ---------------------------------------------------------------- online --
+
+  // A room is opened on the island's own server with a password of the host's
+  // choosing, and the code it answers with is what a friend is told. The room
+  // owns the seed and the mode, so every screen in it makes the same island.
+  hostGame() {
+    if (this.link) return;
+    const pass = (this.el.netPass.value || '').trim();
+    if (pass.length < 3) {
+      this.netSay('Give the room a password of three letters or more');
+      this.el.netPass.focus();
+      return;
+    }
+    const typed = (this.el.seed.value || '').trim();
+    const seed = typed.length > 0 ? typed : 'islefall';
+    sfx('click');
+    this.netSay('Opening the room...');
+    const link = new Link(this.netHandlers());
+    this.link = link;
+    link.host(pass, seed, 'adventure').then((room) => {
+      this.roomCode = room.code;
+      this.roomPass = pass;
+      this.seed = room.seed;
+      this.peaceful = room.mode === 'peaceful';
+      this.peers = new Map();
+      this.pendingTiles = room.tiles;
+      this.el.seed.value = room.seed;
+      this.netSay('Room ' + room.code + ' is open. Friends join with the code and the password.');
+      this.showRoom();
+      this.beginStory(this.peaceful);
+    }).catch((err) => {
+      link.close();
+      if (this.link === link) this.link = null;
+      this.netSay(err && err.message ? err.message : 'The room would not open');
+    });
+  }
+
+  // A friend's room is joined with its code and its password, and the island
+  // that is loaded is the host's: its seed, its mode, and every tile the room
+  // has already changed.
+  joinGame() {
+    if (this.link) return;
+    const code = (this.el.netCode.value || '').trim().toUpperCase();
+    const pass = (this.el.netPass.value || '').trim();
+    if (code.length < 3) {
+      this.netSay('Type the room code your friend gave you');
+      this.el.netCode.focus();
+      return;
+    }
+    if (pass.length < 3) {
+      this.netSay('Type the password of the room');
+      this.el.netPass.focus();
+      return;
+    }
+    sfx('click');
+    this.netSay('Knocking on room ' + code + '...');
+    const link = new Link(this.netHandlers());
+    this.link = link;
+    link.join(code, pass).then((room) => {
+      this.roomCode = room.code;
+      this.roomPass = pass;
+      this.seed = room.seed;
+      this.peaceful = room.mode === 'peaceful';
+      this.peers = new Map();
+      this.pendingTiles = room.tiles;
+      // A friend already on the island is where this survivor wakes up, rather
+      // than on a beach on the other side of it.
+      for (let i = 0; i < room.peers.length; i += 1) {
+        const q = room.peers[i];
+        this.remoteState({ id: q.id, x: q.x, y: q.y, face: q.face, host: q.host, clock: q.clock });
+        if (q.x > 0 && q.y > 0 && !this.netSpawn) this.netSpawn = { x: q.x, y: q.y };
+      }
+      this.el.seed.value = room.seed;
+      this.netSay('You are in room ' + room.code + '.');
+      this.showRoom();
+      this.beginStory(this.peaceful);
+    }).catch((err) => {
+      link.close();
+      if (this.link === link) this.link = null;
+      this.netSay(err && err.message ? err.message : 'The room would not let you in');
+    });
+  }
+
+  // What the server says while the game is played.
+  netHandlers() {
+    return {
+      onState: (msg) => this.remoteState(msg),
+      onTiles: (ops) => this.remoteTiles(ops),
+      onLeave: (id) => { this.peers.delete(id); },
+      onHost: () => {},
+      onError: (text) => {
+        this.netSay(text);
+        this.toast(text);
+      },
+      onClose: () => {
+        this.link = null;
+        this.peers.clear();
+        this.roomCode = '';
+        this.el.roombox.classList.add('hidden');
+        this.el.introRoom.textContent = '';
+        this.netSay('The room closed.');
+        if (this.started) this.toast('The room closed: the island is yours alone now');
+      }
+    };
+  }
+
+  netSay(text) {
+    if (this.el.netStatus) this.el.netStatus.textContent = text || '';
+  }
+
+  // The room's code is kept in front of whoever is in it: on the start screen
+  // while the island loads, and in the HUD once it has.
+  showRoom() {
+    if (!this.roomCode) {
+      this.el.roombox.classList.add('hidden');
+      return;
+    }
+    this.el.roomCode.textContent = this.roomCode;
+    this.el.roombox.classList.remove('hidden');
+    this.el.introRoom.textContent = ' \u00b7 Room: ' + this.roomCode;
+  }
+
+  copyRoom() {
+    if (!this.roomCode) return;
+    const code = this.roomCode;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).catch(() => {});
+    }
+    this.toast('Room ' + code + ' copied');
+  }
+
+  // The page going away ends this survivor's place in the room, so the others
+  // are told rather than left looking at somebody who is no longer there.
+  closeRoom() {
+    if (!this.link) return;
+    this.link.close();
+    this.link = null;
+    this.peers.clear();
+  }
+
+  // A friend's place on the island: where they stand and which way they face,
+  // and nothing else of them.
+  remoteState(msg) {
+    if (!msg || !this.link || this.link.closed) return;
+    if (msg.id === this.link.id) return;
+    const x = Number(msg.x);
+    const y = Number(msg.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    let peer = this.peers.get(msg.id);
+    if (!peer) {
+      peer = { id: msg.id, x: x, y: y, tx: x, ty: y, face: 1, tface: 1, host: false };
+      this.peers.set(msg.id, peer);
+    }
+    peer.tx = x;
+    peer.ty = y;
+    peer.tface = msg.face === -1 ? -1 : 1;
+    peer.host = !!msg.host;
+    // The island's clock is the host's, so the night falls on everyone at once.
+    const clock = Number(msg.clock);
+    if (peer.host && Number.isFinite(clock)) this.netClock = clock;
+  }
+
+  // The tiles a friend has changed, put into this island without being told on
+  // again: the seed gives everyone the same island, so only what has been
+  // changed since has to be carried.
+  remoteTiles(ops) {
+    if (!Array.isArray(ops)) return;
+    if (!this.world) {
+      if (!this.pendingTiles) this.pendingTiles = [];
+      for (let i = 0; i < ops.length; i += 1) this.pendingTiles.push(ops[i]);
+      return;
+    }
+    const w = this.world;
+    for (let i = 0; i < ops.length; i += 1) {
+      const op = ops[i];
+      if (!op) continue;
+      const tx = Math.round(Number(op[0]));
+      const ty = Math.round(Number(op[1]));
+      const id = Math.round(Number(op[2]));
+      if (!Number.isFinite(tx) || !Number.isFinite(ty) || !Number.isFinite(id)) continue;
+      if (tx < 0 || ty < 0 || tx >= w.width || ty >= w.height) continue;
+      w.tiles[ty * w.width + tx] = id;
+    }
+  }
+
+  // Everything the room had already changed on the island, put in before this
+  // survivor is put on it.
+  applyPendingTiles() {
+    const ops = this.pendingTiles;
+    this.pendingTiles = null;
+    if (ops && ops.length) this.remoteTiles(ops);
+  }
+
+  // One frame of the online game: where this survivor is is told a dozen times
+  // a second and the tiles that have changed go with it, while the friends
+  // already on the island are moved along to where they say they are.
+  tickNet() {
+    this.netTimer += this.dt;
+    if (!this.link) return;
+    if (this.netTimer >= 0.08) {
+      this.netTimer = 0;
+      const p = this.p;
+      this.link.send({
+        t: 'state',
+        x: Math.round(p.x * 10) / 10,
+        y: Math.round(p.y * 10) / 10,
+        face: p.face,
+        clock: Math.round(this.clock * 10) / 10
+      });
+      this.link.flush();
+    }
+    const k = Math.min(1, this.dt * 14);
+    this.peers.forEach((peer) => {
+      peer.x += (peer.tx - peer.x) * k;
+      peer.y += (peer.ty - peer.y) * k;
+      peer.face = peer.tface;
+    });
+  }
+
   startWorld() {
     this.el.intro.classList.add('hidden');
     this.world = generateWorld(this.seed);
+    // What the room has already changed on this island comes in before the
+    // survivor is put on it, and the friends in it are found again by the
+    // places they send a moment from now.
+    this.applyPendingTiles();
+    this.peers.clear();
+    this.netTimer = 0;
     this.torches = [];
     this.doorHeld = [];
     this.spawnPoint = null;
@@ -828,8 +1092,16 @@ export class GameScene extends Phaser.Scene {
   spawnPlayer() {
     const p = this.p;
     const s = this.spawnPoint || this.world.spawn;
+    // A friend already on the island is where this survivor wakes up, rather
+    // than on a beach on the other side of it.
+    const beside = this.netSpawn;
+    this.netSpawn = null;
     p.x = s.x * TILE + (TILE - p.w) / 2;
     p.y = s.y * TILE - p.h;
+    if (beside) {
+      p.x = beside.x;
+      p.y = beside.y;
+    }
     p.vx = 0;
     p.vy = 0;
     p.face = 1;
@@ -1096,6 +1368,17 @@ export class GameScene extends Phaser.Scene {
     const w = this.world;
     if (!w || tx < 0 || ty < 0 || tx >= w.width || ty >= w.height) return T.AIR;
     return w.tiles[ty * w.width + tx];
+  }
+
+  // Everything that changes the island comes through here, so an online game has
+  // one place to tell the room from: a door swung open, a block dug, a tree
+  // felled, a seed come up. A change heard from a friend is put straight into
+  // the tiles instead, or every survivor would echo every other one for good.
+  setTile(tx, ty, id) {
+    const w = this.world;
+    if (!w || tx < 0 || ty < 0 || tx >= w.width || ty >= w.height) return;
+    w.tiles[ty * w.width + tx] = id;
+    if (this.link) this.link.queueTile(tx, ty, id);
   }
 
   groundCheck() {
@@ -1927,7 +2210,7 @@ export class GameScene extends Phaser.Scene {
 
   // The leaf itself in the world, and the sound of it on its hinges.
   setDoor(tx, ty, id) {
-    this.world.tiles[ty * this.world.width + tx] = id;
+    this.setTile(tx, ty, id);
     sfx('door');
   }
 
@@ -2009,7 +2292,7 @@ export class GameScene extends Phaser.Scene {
     const idx = ty * width + tx;
     const id = this.world.tiles[idx];
     if (id === T.BEDROCK || id === T.AIR) return;
-    this.world.tiles[idx] = T.AIR;
+    this.setTile(tx, ty, T.AIR);
     if (id === T.TORCH || id === T.CAMPFIRE) this.dropTorch(tx, ty);
     // A picked bush grows back after a while, so the green places keep
     // feeding whoever stays long enough to come back for them.
@@ -2049,7 +2332,7 @@ export class GameScene extends Phaser.Scene {
     let y = ty - 1;
     let top = ty;
     while (y > 0 && tiles[y * width + tx] === T.WOOD) {
-      tiles[y * width + tx] = T.AIR;
+      this.setTile(tx, y, T.AIR);
       this.mats.wood = (this.mats.wood || 0) + 1;
       top = y;
       y -= 1;
@@ -2062,9 +2345,9 @@ export class GameScene extends Phaser.Scene {
       for (let xx = tx - 3; xx <= tx + 3; xx += 1) {
         if (xx < 0 || xx >= width) continue;
         const id = tiles[yy * width + xx];
-        if (id === T.LEAVES) tiles[yy * width + xx] = T.AIR;
+        if (id === T.LEAVES) this.setTile(xx, yy, T.AIR);
         else if (id === T.APPLE) {
-          tiles[yy * width + xx] = T.AIR;
+          this.setTile(xx, yy, T.AIR);
           apples += 1;
         }
       }
@@ -2094,7 +2377,7 @@ export class GameScene extends Phaser.Scene {
       this.toast('You are standing there');
       return;
     }
-    this.world.tiles[ty * this.world.width + tx] = item.tile;
+    this.setTile(tx, ty, item.tile);
     if (item.tile === T.TORCH || item.tile === T.CAMPFIRE) this.addTorch(tx, ty);
     // A seed put down is a young tree with its own clock on it.
     if (item.tile === T.SAPLING) this.saplings.push({ x: tx, y: ty, at: this.clock + 90 });
@@ -3197,7 +3480,7 @@ export class GameScene extends Phaser.Scene {
       if (this.clock < b.at) continue;
       this.bushRegrow.splice(i, 1);
       if (this.tileAt(b.x, b.y) === T.AIR) {
-        this.world.tiles[b.y * this.world.width + b.x] = T.BUSH;
+        this.setTile(b.x, b.y, T.BUSH);
       }
     }
   }
@@ -3219,7 +3502,6 @@ export class GameScene extends Phaser.Scene {
   // over it stays a seed and waits.
   growTree(tx, ty) {
     const width = this.world.width;
-    const tiles = this.world.tiles;
     if (this.tileAt(tx, ty) !== T.SAPLING) return true;
     const height = 5 + Math.floor(Math.random() * 3);
     for (let k = 1; k <= height; k += 1) {
@@ -3231,9 +3513,9 @@ export class GameScene extends Phaser.Scene {
     const p = this.p;
     if (p.x < (tx + 1) * TILE && p.x + p.w > tx * TILE &&
       p.y < (ty + 1) * TILE && p.y + p.h > (ty - height) * TILE) return false;
-    tiles[ty * width + tx] = T.AIR;
+    this.setTile(tx, ty, T.AIR);
     for (let k = 1; k <= height; k += 1) {
-      tiles[(ty - k) * width + tx] = T.WOOD;
+      this.setTile(tx, ty - k, T.WOOD);
     }
     const crown = ty - height;
     const radius = 2 + Math.floor(Math.random() * 2);
@@ -3243,7 +3525,7 @@ export class GameScene extends Phaser.Scene {
         const yy = crown + dy;
         if (xx < 0 || xx >= width || yy < 1) continue;
         if (Math.abs(dx) + Math.abs(dy) * 1.4 > radius + 0.7) continue;
-        if (tiles[yy * width + xx] === T.AIR) tiles[yy * width + xx] = T.APPLE;
+        if (this.tileAt(xx, yy) === T.AIR) this.setTile(xx, yy, T.APPLE);
       }
     }
     this.toast('An apple tree grows where the seed went in');
@@ -3265,6 +3547,12 @@ export class GameScene extends Phaser.Scene {
   updateSky() {
     const size = this.scale.gameSize;
     this.clock += this.dt;
+    // The island's clock is kept by the host, so a night falling on one screen
+    // falls on every screen with it.
+    if (this.link && !this.link.hosted && this.netClock > 0) {
+      const gap = this.netClock - this.clock;
+      if (Math.abs(gap) > 0.5) this.clock += gap * Math.min(1, this.dt * 2);
+    }
     const phase = (this.clock / DAY_LEN) % 1;
     this.phase = phase;
     const day = Math.max(0, Math.sin(phase * Math.PI * 2));
@@ -4122,9 +4410,50 @@ export class GameScene extends Phaser.Scene {
     this.drawMobs(g);
     this.drawLairs(g);
     this.drawShots(g);
+    this.drawPeers(g);
     this.drawPlayer(g);
     this.drawEffects(g);
     this.drawLurkers();
+  }
+
+  // The friends in the room, drawn as survivors of their own so a game with
+  // someone in it is told at a glance from one without.
+  drawPeers(g) {
+    if (!this.peers || this.peers.size === 0) return;
+    this.peers.forEach((peer) => {
+      const x = Math.round(peer.x);
+      const y = Math.round(peer.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const step = Math.sin(this.time.now / 70 + peer.id);
+      const coat = PEER_COATS[Math.abs(peer.id) % PEER_COATS.length];
+      this.drawSurvivor(g, x, y, peer.face, step, coat);
+    });
+  }
+
+  // Another survivor's body: the same shape as the one on this screen, in the
+  // colour the server's number gave them, and with nothing in their hands.
+  // What a friend is holding is theirs, and not this screen's to draw.
+  drawSurvivor(g, x, y, face, step, coat) {
+    const bob = step > 0 ? 1 : 0;
+    const lift = Math.round(step * 2);
+    g.fillStyle(0x39415c, 1);
+    g.fillRect(x + 2, y + 16 + Math.max(0, lift), 3, 5);
+    g.fillRect(x + 6, y + 16 + Math.max(0, -lift), 3, 5);
+    g.fillStyle(0x2a2f3a, 1);
+    g.fillRect(x + 2, y + 20 + Math.max(0, lift), 3, 2);
+    g.fillRect(x + 6, y + 20 + Math.max(0, -lift), 3, 2);
+    g.fillStyle(coat[0], 1);
+    g.fillRect(x + 1, y + 9 - bob, 9, 7);
+    g.fillStyle(coat[1], 1);
+    g.fillRect(x + 1, y + 14 - bob, 9, 2);
+    g.fillStyle(0xf0c090, 1);
+    g.fillRect(face > 0 ? x + 9 : x - 1, y + 10 - bob, 2, 5);
+    g.fillRect(x + 2, y + 3 - bob, 7, 6);
+    g.fillStyle(0x4b2e17, 1);
+    g.fillRect(x + 1, y - bob, 9, 4);
+    g.fillRect(face > 0 ? x + 1 : x + 8, y + 2 - bob, 2, 3);
+    g.fillStyle(0x1b1410, 1);
+    g.fillRect(face > 0 ? x + 7 : x + 3, y + 5 - bob, 2, 2);
   }
 
   drawShots(g) {
@@ -4748,6 +5077,7 @@ export class GameScene extends Phaser.Scene {
     this.updateShots(this.dt);
     this.updateGrapple(this.dt);
     this.updateEffects(this.dt);
+    this.tickNet();
     this.updateCamera();
     this.updateTiles();
     this.drawScene();

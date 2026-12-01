@@ -129,7 +129,8 @@ h3 {
   text-transform: uppercase;
 }
 
-input[type="text"] {
+input[type="text"],
+input[type="password"] {
   width: 100%;
   padding: 12px;
   border: 2px solid var(--stone-lit);
@@ -141,7 +142,8 @@ input[type="text"] {
   letter-spacing: 2px;
 }
 
-input[type="text"]:focus {
+input[type="text"]:focus,
+input[type="password"]:focus {
   outline: none;
   border-color: var(--leaf);
 }
@@ -256,6 +258,51 @@ button:active {
   background: #241a10;
   font-size: 12px;
   color: var(--wood-lit);
+}
+
+/* ---------- playing with friends ---------- */
+
+/* A room is opened with a password and joined with a code and that password,
+   both typed on the start screen before the island is loaded. The password is
+   the field that is typed into both ways, so it takes the room the code does
+   not. */
+#net-pass {
+  flex: 1 1 0%;
+  min-width: 0;
+  letter-spacing: 1px;
+}
+
+#net-code {
+  flex: 0 0 88px;
+  padding: 12px 8px;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 4px;
+}
+
+#btn-host strong {
+  color: #9fd8f0;
+}
+
+#btn-join strong {
+  color: #9fd8f0;
+}
+
+/* The room the host keeps, in the bar under the bars, where its code can be
+   read out to a friend and taken by one tap. */
+#roombox {
+  padding: 6px 10px;
+  border-color: var(--wood);
+  background: #241a10;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--wood-lit);
+  pointer-events: auto;
+}
+
+#room-code {
+  letter-spacing: 3px;
+  color: #f6d79a;
 }
 
 /* ---------- heads-up display ---------- */
